@@ -39,6 +39,7 @@ interface ControlsPanelProps {
   onToggleSpeechBubble: (show: boolean) => void;
   onToggleFaceOverlay: (enabled: boolean) => void;
   characters: CharacterAsset[];
+  activeStageCharacterIds?: string[];
   storyRawText: string;
   storySteps: StoryStep[];
   storyStepIndex: number;
@@ -50,6 +51,7 @@ interface ControlsPanelProps {
   onStoryPlayToggle: () => void;
   onStoryNextStep: () => void;
   onStoryStopReset: () => void;
+  onNewVideo: () => void;
   onStoryJumpToStep: (index: number) => void;
   voiceEnabled: boolean;
   onToggleVoice: () => void;
@@ -97,6 +99,7 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
   onToggleSpeechBubble,
   onToggleFaceOverlay,
   characters,
+  activeStageCharacterIds,
   storyRawText,
   storySteps,
   storyStepIndex,
@@ -108,6 +111,7 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
   onStoryPlayToggle,
   onStoryNextStep,
   onStoryStopReset,
+  onNewVideo,
   onStoryJumpToStep,
   voiceEnabled,
   onToggleVoice,
@@ -175,6 +179,7 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
           <StoryPanel
             characters={characters}
             activeCharacterId={character.id}
+            activeStageCharacterIds={activeStageCharacterIds}
             rawText={storyRawText}
             steps={storySteps}
             currentStepIndex={storyStepIndex}
@@ -188,6 +193,7 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
             onPlayToggle={onStoryPlayToggle}
             onNextStep={onStoryNextStep}
             onStopReset={onStoryStopReset}
+            onNewVideo={onNewVideo}
             onJumpToStep={onStoryJumpToStep}
           />
         </div>

@@ -103,11 +103,20 @@ function buildCharCandidates(characters: CharacterAsset[]): CharCandidate[] {
     const shortNorm = normalizeToken(shortName);
     const words = shortNorm.split(' ').filter((w) => w.length >= 3);
     const aliasSet = new Set<string>([fullNorm, shortNorm, ...words]);
+    if (shortNorm.includes('polisi')) aliasSet.add('polisi');
+    if (shortNorm.includes('tentara')) aliasSet.add('tni');
+    if (shortNorm.includes('pemadam')) aliasSet.add('damkar');
+    if (shortNorm.includes('ojol')) aliasSet.add('ojol');
+    if (shortNorm.includes('proyek')) { aliasSet.add('proyek'); aliasSet.add('tukang'); }
+    if (shortNorm.includes('anak sd')) { aliasSet.add('anak sd'); aliasSet.add('murid'); }
+    if (shortNorm.includes('kucing')) { aliasSet.add('kucing'); aliasSet.add('meong'); }
+    if (shortNorm === 'ikan koki') aliasSet.delete('koki');
     // Skip overly generic titles alone
     aliasSet.delete('pak');
     aliasSet.delete('ibu');
     aliasSet.delete('kak');
     aliasSet.delete('dan');
+    aliasSet.delete('sd');
     return {
       char,
       shortName,
@@ -478,10 +487,10 @@ export function parseStoryScript(
     const startsWithVerbForObject =
       Boolean(lastActor && firstMention) &&
       firstMention.index > 0 &&
-      /^(berjalan|jalan|berlari|lari|mendekati|mendekat|menghampiri|menjauhi|menjauh|menghadap|menoleh|melihat|memandang|berbicara|bicara|ngomong|berkata|bilang|menyapa|sapa|melambai|lambai|tersenyum|senyum|marah|sedih|senang|terkejut)\b/i.test(
+      /^(berhenti|bertemu|ketemu|berjalan|jalan|berlari|lari|mendekati|mendekat|menghampiri|menjauhi|menjauh|menghadap|menoleh|melihat|memandang|berbicara|bicara|ngomong|berkata|bilang|menyapa|sapa|melambai|lambai|tersenyum|senyum|marah|sedih|senang|terkejut)\b/i.test(
         clean.slice(0, firstMention.index).trim()
       ) &&
-      /(dengan|sama|ke|kepada|pada|menuju|mendekati|menghampiri|menjauhi|menghadap|melihat|memandang)\s*$/i.test(
+      /(dengan|sama|ke|kepada|pada|menuju|mendekati|menghampiri|menjauhi|menghadap|melihat|memandang|bertemu|ketemu)\s*$/i.test(
         clean.slice(0, firstMention.index).trim()
       );
 
@@ -618,10 +627,10 @@ export function parseStoryScript(
         action: 'approach',
         targetCharacterId: target.char.id,
         targetLabel: target.shortName,
-        movement: movement === 'run' ? 'run' : 'walk',
+        movement: movement === 'stop' ? 'stop' : movement === 'run' ? 'run' : 'walk',
         expression,
         backgroundPreset: bgPreset,
-        durationSec: movement === 'run' ? 0.9 : 1.3,
+        durationSec: movement === 'run' ? 0.9 : 1.4,
         autoDuration: true,
         rawText: clean,
         recognized: true,
@@ -703,6 +712,8 @@ export function parseStoryScript(
       const defaultLine =
         actor.shortName.toLowerCase().includes('sapi')
           ? 'Moo!'
+          : actor.shortName.toLowerCase().includes('kucing')
+          ? 'Meong!'
           : actor.shortName.toLowerCase().includes('burung')
           ? 'Cuit cuit!'
           : actor.shortName.toLowerCase().includes('ikan')

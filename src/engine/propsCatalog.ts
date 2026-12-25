@@ -625,5 +625,65 @@ export function buildBuiltinPropContainer(id: BuiltinPropId, text?: string): Con
     }
   }
 
+  addProp25DVolume(g, id);
   return container;
+}
+
+function addProp25DVolume(g: Graphics, id: BuiltinPropId): void {
+  const shine = 0xfff8e6;
+  const shade = 0x0b0f18;
+  switch (id) {
+    case 'sepeda_motor':
+      g.ellipse(16, -40, 16, 5).fill({ color: shine, alpha: 0.25 });
+      g.ellipse(68, -46, 5, 4).fill({ color: 0xffffff, alpha: 0.6 });
+      g.roundRect(-52, 2, 102, 7, 3).fill({ color: shade, alpha: 0.16 });
+      break;
+    case 'mobil':
+      g.ellipse(-34, -46, 36, 7).fill({ color: shine, alpha: 0.22 });
+      g.roundRect(-108, 12, 214, 10, 5).fill({ color: shade, alpha: 0.18 });
+      break;
+    case 'sepeda':
+    case 'gerobak':
+    case 'perahu':
+      g.roundRect(-62, -16, 80, 6, 3).fill({ color: shine, alpha: 0.18 });
+      g.roundRect(-60, 8, 120, 8, 4).fill({ color: shade, alpha: 0.14 });
+      break;
+    case 'kursi':
+    case 'bangku':
+    case 'sofa':
+    case 'meja':
+      g.roundRect(-48, -22, 74, 6, 3).fill({ color: shine, alpha: 0.2 });
+      g.roundRect(-42, 6, 88, 7, 3).fill({ color: shade, alpha: 0.14 });
+      break;
+    case 'pohon':
+      g.ellipse(-28, -124, 24, 16).fill({ color: shine, alpha: 0.2 });
+      g.ellipse(32, -56, 26, 18).fill({ color: shade, alpha: 0.15 });
+      g.rect(4, -36, 9, 144).fill({ color: shade, alpha: 0.18 });
+      break;
+    case 'batu':
+      g.ellipse(-18, -14, 22, 9).fill({ color: shine, alpha: 0.22 });
+      g.roundRect(-46, 14, 96, 12, 6).fill({ color: shade, alpha: 0.16 });
+      break;
+    case 'kotak':
+      g.rect(-38, -38, 76, 10).fill({ color: shine, alpha: 0.18 });
+      g.rect(20, -38, 18, 74).fill({ color: shade, alpha: 0.14 });
+      break;
+    case 'api_unggun':
+      g.circle(0, -18, 56).fill({ color: 0xffb347, alpha: 0.18 });
+      g.circle(0, -14, 34).fill({ color: 0xffe066, alpha: 0.2 });
+      break;
+    case 'payung':
+      g.ellipse(-20, -48, 22, 9).fill({ color: shine, alpha: 0.24 });
+      break;
+    case 'perisai':
+      g.ellipse(-10, -24, 12, 20).fill({ color: shine, alpha: 0.2 });
+      break;
+    case 'pedang':
+    case 'mikrofon':
+    case 'tas':
+      g.ellipse(-6, -18, 6, 12).fill({ color: shine, alpha: 0.22 });
+      break;
+    default:
+      break;
+  }
 }

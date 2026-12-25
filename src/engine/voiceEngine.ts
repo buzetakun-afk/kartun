@@ -25,8 +25,16 @@ export function getVoiceProfileForCharacter(
   const key = `${characterId} ${characterName}`.toLowerCase();
   if (key.includes('sapi') || key.includes('moli')) return { pitch: 0.65, rate: 0.9 };
   if (key.includes('burung') || key.includes('pipit')) return { pitch: 1.55, rate: 1.15 };
-  if (key.includes('ikan') || key.includes('koki')) return { pitch: 1.38, rate: 1.06 };
-  if (key.includes('darma')) return { pitch: 0.72, rate: 0.92 };
+  if (key.includes('ikan')) return { pitch: 1.38, rate: 1.06 };
+  if (key.includes('kucing')) return { pitch: 1.48, rate: 1.12 };
+  if (key.includes('anak') || key.includes('sd')) return { pitch: 1.35, rate: 1.1 };
+  if (key.includes('nenek')) return { pitch: 1.12, rate: 0.88 };
+  if (key.includes('darma') || key.includes('hakim')) return { pitch: 0.72, rate: 0.92 };
+  if (key.includes('polisi') || key.includes('tentara') || key.includes('pemadam') || key.includes('satpam')) {
+    return { pitch: 0.78, rate: 0.98 };
+  }
+  if (key.includes('perawat')) return { pitch: 1.28, rate: 1.04 };
+  if (key.includes('dokter') || key.includes('guru')) return { pitch: 1.06, rate: 0.96 };
   if (key.includes('raka')) return { pitch: 0.88, rate: 1.0 };
   if (key.includes('sari')) return { pitch: 1.24, rate: 1.02 };
   if (key.includes('dewi')) return { pitch: 1.32, rate: 1.04 };

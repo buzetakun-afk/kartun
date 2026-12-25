@@ -80,6 +80,7 @@ export interface StageStateInput {
   playheadTime: number;
   timeline: TimelineClip;
   activeSubtitle?: string;
+  stageEmpty?: boolean;
 }
 
 export interface StageCallbacks {
@@ -228,6 +229,8 @@ export class PixiPuppetStage {
 
   // Camera & Scene layers
   private cameraContainer = new Container();
+  private depthLightingGraphics = new Graphics();
+  private propsShadowLayer = new Graphics();
   private propsBackLayer = new Container();
   private extraShadowsLayer = new Container();
   private extraActorsLayer = new Container();
@@ -249,6 +252,7 @@ export class PixiPuppetStage {
   private speechBubbleLayer = new Container();
   private speechBubbleBg = new Graphics();
   private speechBubbleText: Text | null = null;
+  private vignetteGraphics = new Graphics();
   private subtitleLayer = new Container();
   private subtitleBg = new Graphics();
   private subtitleText: Text | null = null;
@@ -452,6 +456,8 @@ export class PixiPuppetStage {
 
     this.cameraContainer.addChild(this.bgGraphics);
     this.cameraContainer.addChild(this.bgSpriteLayer);
+    this.cameraContainer.addChild(this.depthLightingGraphics);
+    this.cameraContainer.addChild(this.propsShadowLayer);
     this.cameraContainer.addChild(this.propsBackLayer);
     this.cameraContainer.addChild(this.extraShadowsLayer);
     this.cameraContainer.addChild(this.extraActorsLayer);
@@ -478,6 +484,7 @@ export class PixiPuppetStage {
 
     this.app.stage.addChild(this.gridGraphics);
     this.app.stage.addChild(this.cameraContainer);
+    this.app.stage.addChild(this.vignetteGraphics);
 
     // Subtitle overlay lives above cameraContainer and remains visible during video export
     this.subtitleLayer.addChild(this.subtitleBg);
@@ -743,14 +750,16 @@ export class PixiPuppetStage {
         }
         const spr = new Sprite(tex);
         const scale = Math.max(
-          (w * 1.1) / Math.max(1, img.naturalWidth),
-          (h * 1.1) / Math.max(1, img.naturalHeight)
+          (w * 1.28) / Math.max(1, img.naturalWidth),
+          (h * 1.28) / Math.max(1, img.naturalHeight)
         );
         spr.anchor.set(0.5);
         spr.scale.set(scale);
         spr.position.set(0, -40);
         this.bgSprite = spr;
         this.bgSpriteLayer.addChild(spr);
+        this.draw25DAtmosphere();
+        this.draw25DVignette();
         return;
       } catch {
         if (this.destroyed || buildId !== this.bgBuildVersion) return;
@@ -761,6 +770,143 @@ export class PixiPuppetStage {
     this.bgSprite = null;
 
     drawBackgroundScene(this.bgGraphics, bg.preset);
+    this.draw25DAtmosphere();
+    this.draw25DVignette();
+  }
+
+  private draw25DAtmosphere(): void {
+    const g = this.depthLightingGraphics;
+    g.clear();
+    const preset = this.state.background.preset;
+    const isNight = preset === 'night' || preset === 'studio' || preset === 'kelir';
+    const isIndoor =
+      preset === 'dalam_rumah' ||
+      preset === 'ruang_tamu' ||
+      preset === 'room' ||
+      preset === 'dapur' ||
+      preset === 'kantor' ||
+      preset === 'kelas';
+
+    const hazeColor = isNight ? 0x1a2848 : preset === 'pantai' ? 0xdff5ff : isIndoor ? 0xfff3dc : 0xeef7ff;
+    const keyLightColor = isNight ? 0x8fb8ff : isIndoor ? 0xfff0c8 : 0xfff6d2;
+    const floorSheenColor = isNight ? 0x0b1020 : 0x1b222c;
+
+    // 1. Soft atmospheric horizon haze band for strong 2.5D figure-ground separation
+    g.rect(-2400, -140, 4800, 332).fill({ color: hazeColor, alpha: isNight ? 0.14 : 0.11 });
+    g.rect(-2400, 50, 4800, 142).fill({ color: hazeColor, alpha: isNight ? 0.12 : 0.14 });
+    g.rect(-2400, 128, 4800, 64).fill({ color: hazeColor, alpha: isNight ? 0.09 : 0.11 });
+
+    // 2. Soft floor perspective shadow ramp receding toward the horizon & foreground
+    g.rect(-2400, 192, 4800, 18).fill({ color: floorSheenColor, alpha: isNight ? 0.2 : 0.1 });
+    g.rect(-2400, 290, 4800, 620).fill({ color: floorSheenColor, alpha: isNight ? 0.18 : 0.07 });
+
+    // 3. Diagonal top-left 2.5D key light cone / soft stage spotlight
+    g.poly([-760, -560, -120, -560, 480, 250, -340, 250]).fill({
+      color: keyLightColor,
+      alpha: preset === 'kelir' ? 0.09 : isNight ? 0.06 : 0.075,
+    });
+    g.poly([-600, -560, -240, -560, 220, 240, -220, 240]).fill({
+      color: keyLightColor,
+      alpha: isNight ? 0.045 : 0.055,
+    });
+
+    // 4. Subtle glossy contact strip along the back horizon edge (floor/wall crease)
+    g.moveTo(-2400, 192).lineTo(2400, 192).stroke({
+      color: 0x000000,
+      width: 3,
+      alpha: isNight ? 0.34 : 0.16,
+    });
+    g.moveTo(-2400, 194).lineTo(2400, 194).stroke({
+      color: hazeColor,
+      width: 2,
+      alpha: isNight ? 0.12 : 0.28,
+    });
+  }
+
+  private draw25DVignette(): void {
+    const g = this.vignetteGraphics;
+    g.clear();
+    const w = this.viewportW;
+    const h = this.viewportH;
+    const isDark =
+      this.state.background.preset === 'night' ||
+      this.state.background.preset === 'studio' ||
+      this.state.background.preset === 'kelir';
+    const edgeAlpha = isDark ? 0.2 : 0.085;
+    const band = Math.max(40, Math.min(w, h) * 0.14);
+
+    // Subtle soft frame vignette to give 2.5D cinematic depth
+    g.rect(0, 0, w, band * 0.65).fill({ color: 0x0b0e14, alpha: edgeAlpha * 0.45 });
+    g.rect(0, h - band * 0.85, w, band * 0.85).fill({ color: 0x0b0e14, alpha: edgeAlpha * 0.65 });
+    g.rect(0, 0, band * 0.7, h).fill({ color: 0x0b0e14, alpha: edgeAlpha * 0.38 });
+    g.rect(w - band * 0.7, 0, band * 0.7, h).fill({ color: 0x0b0e14, alpha: edgeAlpha * 0.38 });
+    g.ellipse(w * 0.12, h * 0.06, w * 0.35, h * 0.22).fill({
+      color: isDark ? 0x8fb8ff : 0xfff8dc,
+      alpha: isDark ? 0.04 : 0.055,
+    });
+  }
+
+  private draw25DContactShadow(
+    g: Graphics,
+    x: number,
+    y: number,
+    rx: number,
+    ry: number,
+    alphaScale: number
+  ): void {
+    // 1. Wide soft ambient shadow
+    g.ellipse(x + 8, y + 3, rx * 1.24, ry * 1.28).fill({
+      color: 0x070a10,
+      alpha: 0.11 * alphaScale,
+    });
+    // 2. Directional penumbra cast slightly right from top-left key light
+    g.ellipse(x + 12, y + 2, rx * 1.04, ry * 1.04).fill({
+      color: 0x070a10,
+      alpha: 0.17 * alphaScale,
+    });
+    // 3. Tight dark contact core directly under feet/tires
+    g.ellipse(x, y, rx * 0.72, ry * 0.62).fill({
+      color: 0x05070c,
+      alpha: 0.28 * alphaScale,
+    });
+  }
+
+  private updateProps25DShadows(): void {
+    const g = this.propsShadowLayer;
+    g.clear();
+    const floorY = 192;
+    for (const prop of this.state.props) {
+      if (prop.attachMode === 'hold') continue;
+      const entry = this.propContainers.get(prop.id);
+      if (!entry) continue;
+      const meta = getBuiltinPropMeta(prop.builtinId);
+      const safeScale = Number.isFinite(prop.scale) && prop.scale > 0.05 ? prop.scale : 1;
+      const px = entry.container.position.x;
+      const py = entry.container.position.y;
+      const groundOff = meta?.groundOffsetY ?? 36;
+      const propBottom = py + groundOff * safeScale;
+      const heightAboveFloor = Math.max(0, floorY - propBottom);
+      const distFade = Math.max(0.25, 1 - heightAboveFloor / 200);
+
+      let baseHalfW = 46;
+      if (prop.builtinId === 'mobil') baseHalfW = 112;
+      else if (prop.builtinId === 'sepeda_motor' || prop.builtinId === 'gerobak' || prop.builtinId === 'perahu') baseHalfW = 86;
+      else if (prop.builtinId === 'sepeda') baseHalfW = 72;
+      else if (prop.builtinId === 'sofa' || prop.builtinId === 'bangku' || prop.builtinId === 'meja') baseHalfW = 68;
+      else if (prop.builtinId === 'pohon') baseHalfW = 64;
+      else if (prop.builtinId === 'kursi' || prop.builtinId === 'kotak' || prop.builtinId === 'batu') baseHalfW = 42;
+      else if (prop.kind === 'text') baseHalfW = 54;
+      else if (prop.kind === 'image') baseHalfW = 58;
+
+      this.draw25DContactShadow(
+        g,
+        px,
+        floorY + 1,
+        baseHalfW * safeScale * distFade,
+        12 * safeScale * distFade,
+        distFade * (prop.layer === 'front' ? 1.05 : 0.9)
+      );
+    }
   }
 
   private drawGridOverlay(): void {
@@ -1284,6 +1430,7 @@ export class PixiPuppetStage {
     }
     this.app.renderer.resize(this.viewportW, this.viewportH);
     void this.rebuildBackground();
+    this.draw25DVignette();
     this.drawGridOverlay();
   }
 
@@ -1429,7 +1576,7 @@ export class PixiPuppetStage {
     const local = this.screenToCharLocal(e.clientX, e.clientY);
 
     // 1. Check Wayang handles first in Wayang mode
-    if (this.state.controlMode === 'wayang') {
+    if (!this.state.stageEmpty && this.state.controlMode === 'wayang') {
       const hitW = this.findWayangHandleAt(local.x, local.y);
       if (hitW) {
         this.timelinePreviewActive = false;
@@ -1456,7 +1603,7 @@ export class PixiPuppetStage {
         }
         return;
       }
-    } else if (this.state.options.showBones || this.state.selectedBoneId) {
+    } else if (!this.state.stageEmpty && (this.state.options.showBones || this.state.selectedBoneId)) {
       // Detail 14-bone mode
       const hitJoint = this.findJointAtPoint(local.x, local.y);
       if (hitJoint && this.worldBones) {
@@ -1491,7 +1638,7 @@ export class PixiPuppetStage {
     }
 
     // 3. Check dragging active character body directly
-    if (this.isInsideCharacterBounds(local.x, local.y)) {
+    if (!this.state.stageEmpty && this.isInsideCharacterBounds(local.x, local.y)) {
       this.timelinePreviewActive = false;
       this.callbacks.onInteractionStart?.();
       this.callbacks.onSelectProp(null);
@@ -1757,6 +1904,10 @@ export class PixiPuppetStage {
     const bh = Math.max(44, this.speechBubbleText.height + padY * 2);
 
     this.speechBubbleBg.clear();
+    // 2.5D soft floating drop shadow behind comic speech bubble
+    this.speechBubbleBg
+      .roundRect(-bw / 2 + 5, -bh / 2 + 7, bw, bh, 16)
+      .fill({ color: 0x0b0e14, alpha: 0.22 });
     this.speechBubbleBg
       .roundRect(-bw / 2, -bh / 2, bw, bh, 16)
       .fill(0xffffff)
@@ -1979,6 +2130,33 @@ export class PixiPuppetStage {
       this.camY = dampValue(this.camY, targetCamY, 7.5, dt);
     }
 
+    if (this.state.stageEmpty) {
+      this.characterRoot.visible = false;
+      this.characterShadow.visible = false;
+      this.speechBubbleLayer.visible = false;
+      this.characterShadow.clear();
+      this.camZoom = dampValue(this.camZoom, this.userZoomOffset, 7.5, dt);
+      this.camX = dampValue(this.camX, this.userPanX, 7.5, dt);
+      this.camY = dampValue(this.camY, this.userPanY, 7.5, dt);
+      this.cameraContainer.position.set(
+        this.viewportW * 0.5 + this.camX * this.baseScale,
+        this.viewportH * 0.58 + this.camY * this.baseScale
+      );
+      this.cameraContainer.scale.set(this.viewZoom);
+      this.bgSpriteLayer.scale.set(1);
+      const emptyParallaxX = Math.max(-110, Math.min(110, -this.camX * 0.14));
+      const emptyParallaxY = Math.max(-42, Math.min(42, -this.camY * 0.07));
+      this.bgGraphics.position.set(emptyParallaxX, emptyParallaxY);
+      this.bgSpriteLayer.position.set(emptyParallaxX * 0.65, emptyParallaxY * 0.65);
+      this.updateProps25DShadows();
+      this.drawOverlayControls(wbMap);
+      this.updateSubtitleOverlay();
+      return;
+    }
+
+    this.characterRoot.visible = true;
+    this.characterShadow.visible = true;
+
     this.cameraContainer.position.set(
       this.viewportW * 0.5 + this.camX * this.baseScale,
       this.viewportH * 0.58 + this.camY * this.baseScale
@@ -1986,20 +2164,26 @@ export class PixiPuppetStage {
     this.cameraContainer.scale.set(this.viewZoom);
     this.bgSpriteLayer.scale.set(1 / Math.min(1, fit));
 
-    // Grounded soft shadow + subtle active ring when multiple characters are on stage
+    // Gentle 2.5D parallax shift so backgrounds glide behind foreground characters
+    const parallaxX = Math.max(-110, Math.min(110, -this.camX * 0.14 - charPosX * 0.08));
+    const parallaxY = Math.max(-42, Math.min(42, -this.camY * 0.07));
+    this.bgGraphics.position.set(parallaxX, parallaxY);
+    this.bgSpriteLayer.position.set(parallaxX * 0.65, parallaxY * 0.65);
+
+    // Multi-layer 2.5D grounded contact shadow + subtle active ring when multiple characters are on stage
     const shadowScale = Math.max(
       0.45,
       1 - Math.abs(Math.min(0, charPosY - 24)) / 240
     );
     this.characterShadow.clear();
-    this.characterShadow
-      .ellipse(
-        charPosX,
-        192,
-        68 * baseTransform.scale * shadowScale * this.smoothedSideCompression,
-        12 * baseTransform.scale * shadowScale
-      )
-      .fill({ color: 0x000000, alpha: 0.28 * shadowScale });
+    this.draw25DContactShadow(
+      this.characterShadow,
+      charPosX,
+      192,
+      72 * baseTransform.scale * shadowScale * this.smoothedSideCompression,
+      13 * baseTransform.scale * shadowScale,
+      shadowScale
+    );
     if (
       !this.captureCanvas &&
       (this.state.extraActors?.length ?? 0) > 0 &&
@@ -2047,6 +2231,9 @@ export class PixiPuppetStage {
 
     // Follow attached vehicles, seats, and handheld props smoothly every frame
     this.updateAttachedProps(charPosX, charPosY, baseTransform.scale, wbMap);
+
+    // Update 2.5D contact shadows under grounded props & moving vehicles
+    this.updateProps25DShadows();
 
     // Draw controls overlay (Wayang rods & 4 big handles OR 14 detail bones)
     this.drawOverlayControls(wbMap);
@@ -2237,9 +2424,14 @@ export class PixiPuppetStage {
 
       const sScale = Math.max(0.45, 1 - Math.abs(Math.min(0, ay - 24)) / 240);
       entry.shadow.clear();
-      entry.shadow
-        .ellipse(ax, 192, 64 * actorTransform.scale * sScale, 11 * actorTransform.scale * sScale)
-        .fill({ color: 0x000000, alpha: 0.24 * sScale });
+      this.draw25DContactShadow(
+        entry.shadow,
+        ax,
+        192,
+        68 * actorTransform.scale * sScale,
+        12 * actorTransform.scale * sScale,
+        sScale
+      );
 
       const wbMap = solveForwardKinematics(char.rig.bones, entry.smoothedPose);
       entry.worldBones = wbMap;
@@ -2278,6 +2470,9 @@ export class PixiPuppetStage {
         const bh = Math.max(40, entry.speechText.height + 20);
         entry.speechBg.clear();
         entry.speechBg
+          .roundRect(-bw / 2 + 4, -bh / 2 + 6, bw, bh, 14)
+          .fill({ color: 0x0b0e14, alpha: 0.2 });
+        entry.speechBg
           .roundRect(-bw / 2, -bh / 2, bw, bh, 14)
           .fill(0xffffff)
           .stroke({ color: 0x171a21, width: 2.5 });
@@ -2302,6 +2497,7 @@ export class PixiPuppetStage {
       wg.clear();
     }
     if (this.wayangLabel) this.wayangLabel.visible = false;
+    if (this.state.stageEmpty) return;
 
     const char = this.state.character;
     if (char.sourceType === 'flat-png') {

@@ -15,6 +15,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { PromptMasterModal } from './PromptMasterModal';
 import {
   BackgroundPresetId,
   BuiltinPropId,
@@ -44,6 +45,7 @@ import {
 interface StoryPanelProps {
   characters: CharacterAsset[];
   activeCharacterId: string;
+  activeStageCharacterIds?: string[];
   rawText: string;
   steps: StoryStep[];
   currentStepIndex: number;
@@ -57,12 +59,14 @@ interface StoryPanelProps {
   onPlayToggle: () => void;
   onNextStep: () => void;
   onStopReset: () => void;
+  onNewVideo: () => void;
   onJumpToStep: (index: number) => void;
 }
 
 export const StoryPanel: React.FC<StoryPanelProps> = ({
   characters,
   activeCharacterId,
+  activeStageCharacterIds,
   rawText,
   steps,
   currentStepIndex,
@@ -76,10 +80,12 @@ export const StoryPanel: React.FC<StoryPanelProps> = ({
   onPlayToggle,
   onNextStep,
   onStopReset,
+  onNewVideo,
   onJumpToStep,
 }) => {
   const voice = useContext(VoiceContext);
   const [formOpen, setFormOpen] = useState(false);
+  const [promptMasterOpen, setPromptMasterOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [actorId, setActorId] = useState<string>(
     activeCharacterId || characters[0]?.id || ''
@@ -313,15 +319,26 @@ export const StoryPanel: React.FC<StoryPanelProps> = ({
               <FileText className="w-3.5 h-3.5 text-[#E5A035]" />
               <span>Tulis Teks Cerita</span>
             </h3>
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1F242C] hover:bg-[#2A313D] border border-[#2A303B] text-[10px] font-medium text-[#E5A035] cursor-pointer whitespace-nowrap"
-              title="Muat contoh cerita Budi & Sapi Moli"
-            >
-              <Sparkles className="w-3 h-3" />
-              <span>Contoh</span>
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onNewVideo}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1F242C] hover:bg-[#D94B4B]/20 border border-[#2A303B] hover:border-[#D94B4B]/60 text-[10px] font-medium text-[#C8CFD9] hover:text-[#F29C9C] cursor-pointer whitespace-nowrap transition-colors"
+                title="Bersihkan semua karakter, properti, dan naskah untuk video baru (latar tetap)"
+              >
+                <Trash2 className="w-2.5 h-2.5" />
+                <span>Video Baru</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLoadSample}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1F242C] hover:bg-[#2A313D] border border-[#2A303B] text-[10px] font-medium text-[#E5A035] cursor-pointer whitespace-nowrap"
+                title="Muat contoh cerita Budi & Sapi Moli"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Contoh</span>
+              </button>
+            </div>
           </div>
 
           <textarea
@@ -351,6 +368,16 @@ export const StoryPanel: React.FC<StoryPanelProps> = ({
               <span>Form</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setPromptMasterOpen(true)}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#1F242C] hover:bg-[#2A313D] border border-[#4A90D9]/50 text-[#7BB6F0] hover:text-[#E6E9EF] text-[11px] font-medium cursor-pointer transition-colors"
+            title="Buat Prompt Master yang berisi daftar karakter, latar, dan properti asli untuk AI lain"
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>Prompt Master (AI Lain)</span>
+          </button>
 
           <p className="text-[10px] leading-snug text-[#8D96A5]">
             1 baris = 1 adegan. Contoh: <span className="text-[#C8CFD9]">Budi datang mengendarai sepeda motor</span>,{' '}
@@ -912,6 +939,13 @@ export const StoryPanel: React.FC<StoryPanelProps> = ({
           <span>{voiceEnabled ? 'Suara Karakter: Nyala' : 'Suara Karakter: Mati'}</span>
         </button>
       </div>
+
+      <PromptMasterModal
+        open={promptMasterOpen}
+        characters={characters}
+        activeStageCharacterIds={activeStageCharacterIds}
+        onClose={() => setPromptMasterOpen(false)}
+      />
     </div>
   );
 };

@@ -153,6 +153,25 @@ const BuiltinAvatar: React.FC<{ charId: string }> = ({ charId }) => {
     );
   }
 
+  if (meta.species === 'cat') {
+    return (
+      <svg viewBox="0 0 40 40" className="w-8 h-8" aria-hidden="true">
+        <path d="M11 16 L12 6 L19 12 Z" fill="#F29938" stroke="#171A21" strokeWidth="1.2" />
+        <path d="M29 16 L28 6 L21 12 Z" fill="#F29938" stroke="#171A21" strokeWidth="1.2" />
+        <path d="M13.5 14 L14 9 L17.5 12 Z" fill="#F2A3AD" />
+        <path d="M26.5 14 L26 9 L22.5 12 Z" fill="#F2A3AD" />
+        <rect x="10" y="10" width="20" height="17" rx="8" fill="#F29938" stroke="#171A21" strokeWidth="1.4" />
+        <ellipse cx="20" cy="22" rx="6.5" ry="4" fill="#FFF3DE" />
+        <circle cx="15.5" cy="17.5" r="1.4" fill="#171A21" />
+        <circle cx="24.5" cy="17.5" r="1.4" fill="#171A21" />
+        <path d="M18.5 20.5 L21.5 20.5 L20 22.2 Z" fill="#F2A3AD" />
+        <rect x="12" y="28" width="16" height="8" rx="3.5" fill="#F29938" stroke="#171A21" strokeWidth="1.2" />
+        <rect x="13" y="27.5" width="14" height="2.6" rx="1.2" fill="#D94B4B" />
+        <circle cx="20" cy="30.5" r="2" fill="#E5A035" stroke="#171A21" strokeWidth="0.8" />
+      </svg>
+    );
+  }
+
   return (
     <svg viewBox="0 0 40 40" className="w-8 h-8" aria-hidden="true">
       {meta.style === 'sari' && (
@@ -161,8 +180,11 @@ const BuiltinAvatar: React.FC<{ charId: string }> = ({ charId }) => {
           <circle cx="27.5" cy="8.5" r="2.2" fill="#F06A82" />
         </>
       )}
-      {meta.style === 'dewi' && (
-        <rect x="10.5" y="7" width="19" height="16" rx="7" fill={meta.avatarHair} stroke="#171A21" strokeWidth="1.1" />
+      {meta.style === 'nenek' && (
+        <circle cx="28.5" cy="10" r="4" fill={meta.avatarHair} stroke="#171A21" strokeWidth="1.1" />
+      )}
+      {(meta.style === 'dewi' || meta.style === 'guru') && (
+        <rect x="10.5" y="7" width="19" height={meta.style === 'guru' ? 12 : 16} rx="7" fill={meta.avatarHair} stroke="#171A21" strokeWidth="1.1" />
       )}
       <circle cx="20" cy="14" r="7.2" fill={meta.avatarSkin} stroke="#171A21" strokeWidth="1.4" />
       {meta.style === 'darma' ? (
@@ -170,6 +192,35 @@ const BuiltinAvatar: React.FC<{ charId: string }> = ({ charId }) => {
           <rect x="13" y="4.5" width="14" height="6.5" rx="1.8" fill="#20232B" stroke="#171A21" strokeWidth="1.1" />
           <rect x="13.5" y="9.5" width="13" height="1.3" fill={meta.avatarAccent} />
           <path d="M16 17 Q20 15.5 24 17 Q20 19.2 16 17 Z" fill="#E4E8EF" />
+        </>
+      ) : meta.style === 'polisi' || meta.style === 'satpam' ? (
+        <>
+          <rect x="11.5" y="4.5" width="17" height="6" rx="2" fill={meta.style === 'polisi' ? '#3D3024' : '#1A2C4F'} stroke="#171A21" strokeWidth="1.1" />
+          <rect x="10.5" y="9.5" width="19" height="2" rx="1" fill="#16191F" />
+          <circle cx="20" cy="7.5" r="1.6" fill={meta.avatarAccent} />
+        </>
+      ) : meta.style === 'tentara' ? (
+        <path d="M11.5 10 Q14 3.5 27 5 Q30 8 28 11 Z" fill="#264222" stroke="#171A21" strokeWidth="1.1" />
+      ) : meta.style === 'petani' ? (
+        <path d="M7 11 L20 2.5 L33 11 Z" fill="#E3C37F" stroke="#171A21" strokeWidth="1.2" />
+      ) : meta.style === 'koki' ? (
+        <>
+          <circle cx="15.5" cy="5.5" r="3.4" fill="#FFFFFF" stroke="#171A21" strokeWidth="1" />
+          <circle cx="20" cy="4.5" r="3.8" fill="#FFFFFF" stroke="#171A21" strokeWidth="1" />
+          <circle cx="24.5" cy="5.5" r="3.4" fill="#FFFFFF" stroke="#171A21" strokeWidth="1" />
+          <rect x="13" y="6.5" width="14" height="4.8" rx="1.2" fill="#FFFFFF" stroke="#171A21" strokeWidth="1" />
+        </>
+      ) : meta.style === 'perawat' ? (
+        <>
+          <path d="M13 11 C13 6.5 27 6.5 27 11 Z" fill={meta.avatarHair} />
+          <path d="M14 9 L15.5 4.2 L24.5 4.2 L26 9 Z" fill="#FFFFFF" stroke="#171A21" strokeWidth="1" />
+          <rect x="19.3" y="5.1" width="1.4" height="3.2" fill="#D94B4B" />
+          <rect x="18.4" y="6" width="3.2" height="1.4" fill="#D94B4B" />
+        </>
+      ) : meta.style === 'pemadam' || meta.style === 'proyek' || meta.style === 'ojol' ? (
+        <>
+          <path d="M11.5 11.5 Q12 4 20 4 Q28 4 28.5 11.5 Z" fill={meta.style === 'pemadam' ? '#C93B32' : meta.style === 'proyek' ? '#F5C93B' : '#25A55F'} stroke="#171A21" strokeWidth="1.2" />
+          <rect x="10.5" y="10" width="19" height="2" rx="1" fill={meta.style === 'ojol' ? '#CBEEFF' : meta.avatarAccent} />
         </>
       ) : meta.style === 'budi' ? (
         <>
@@ -182,7 +233,7 @@ const BuiltinAvatar: React.FC<{ charId: string }> = ({ charId }) => {
           fill={meta.avatarHair}
         />
       )}
-      {meta.style === 'raka' && (
+      {(meta.style === 'raka' || meta.style === 'guru' || meta.style === 'nenek') && (
         <>
           <circle cx="17.2" cy="14.5" r="2.2" fill="none" stroke="#171A21" strokeWidth="1" />
           <circle cx="22.8" cy="14.5" r="2.2" fill="none" stroke="#171A21" strokeWidth="1" />
@@ -242,7 +293,8 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
   const [sidebarTab, setSidebarTab] = useState<'karakter' | 'latar' | 'properti'>(
     'karakter'
   );
-  const [charFilter, setCharFilter] = useState<'all' | 'human' | 'animal'>('all');
+  const [charFilter, setCharFilter] = useState<'all' | 'profesi' | 'warga' | 'hewan'>('all');
+  const [charQuery, setCharQuery] = useState('');
   const [bgCategory, setBgCategory] = useState<BackgroundCategory>('all');
   const [bgQuery, setBgQuery] = useState('');
   const [propCategory, setPropCategory] = useState<PropCategory>('all');
@@ -259,11 +311,20 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
   const canPrepareActive = Boolean(activeChar && activeChar.sourceImageDataUrl);
   const activeProp = propsList.find((p) => p.id === activePropId);
 
+  const normalizedCharQuery = charQuery.trim().toLowerCase();
   const visibleCharacters = characters.filter((char) => {
-    if (charFilter === 'all') return true;
-    const meta = getBuiltinMeta(char.id);
-    if (!meta) return charFilter === 'human';
-    return charFilter === 'human' ? meta.species === 'human' : meta.species !== 'human';
+    const meta = getBuiltinMeta(char.id, char.rig.id);
+    if (charFilter !== 'all') {
+      const cat =
+        meta?.category ??
+        (meta && meta.species !== 'human' ? 'hewan' : 'warga');
+      if (cat !== charFilter) return false;
+    }
+    if (normalizedCharQuery) {
+      const hay = `${char.name} ${meta?.roleLabel ?? ''}`.toLowerCase();
+      if (!hay.includes(normalizedCharQuery)) return false;
+    }
+    return true;
   });
 
   const normalizedBgQuery = bgQuery.trim().toLowerCase();
@@ -362,19 +423,31 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
               <span>Unggah PNG Wayang</span>
             </button>
 
-            <div className="grid grid-cols-3 gap-1 pt-0.5">
+            <div className="relative pt-0.5">
+              <Search className="w-3 h-3 text-[#8D96A5] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={charQuery}
+                onChange={(e) => setCharQuery(e.target.value)}
+                placeholder="Cari karakter (Polisi, Dokter...)"
+                className="w-full bg-[#121418] border border-[#2A303B] rounded pl-6 pr-2 py-1 text-[10.5px] text-[#E6E9EF] placeholder:text-[#5F6878] focus:outline-none focus:border-[#4A90D9]"
+              />
+            </div>
+
+            <div className="grid grid-cols-4 gap-0.5">
               {(
                 [
-                  { id: 'all', label: `Semua (${characters.length})` },
-                  { id: 'human', label: 'Manusia' },
-                  { id: 'animal', label: 'Hewan' },
+                  { id: 'all', label: 'Semua' },
+                  { id: 'profesi', label: 'Profesi' },
+                  { id: 'warga', label: 'Warga' },
+                  { id: 'hewan', label: 'Hewan' },
                 ] as const
               ).map((f) => (
                 <button
                   key={f.id}
                   type="button"
                   onClick={() => setCharFilter(f.id)}
-                  className={`px-1.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-1 py-1 rounded text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     charFilter === f.id
                       ? 'bg-[#4A90D9]/20 text-[#E6E9EF] border border-[#4A90D9]/60'
                       : 'text-[#8D96A5] hover:text-[#E6E9EF] border border-transparent'

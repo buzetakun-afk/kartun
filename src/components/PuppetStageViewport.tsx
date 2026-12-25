@@ -58,6 +58,7 @@ interface PuppetStageViewportProps {
   timeline: TimelineClip;
   isRecording: boolean;
   activeSubtitle?: string;
+  stageEmpty?: boolean;
   storyControls?: React.ReactNode;
   onTransformChange: (transform: RootTransform, commit: boolean, skipHistory?: boolean) => void;
   onPoseChange: (pose: PoseMap, changedBone: BoneId, commit: boolean, skipHistory?: boolean) => void;
@@ -157,6 +158,7 @@ export const PuppetStageViewport = React.forwardRef<
       playheadTime: callbacksRef.current.playheadTime,
       timeline: callbacksRef.current.timeline,
       activeSubtitle: callbacksRef.current.activeSubtitle,
+      stageEmpty: callbacksRef.current.stageEmpty,
     };
 
     const stage = new PixiPuppetStage(el, initial, {
@@ -223,6 +225,7 @@ export const PuppetStageViewport = React.forwardRef<
       playheadTime: props.playheadTime,
       timeline: props.timeline,
       activeSubtitle: props.activeSubtitle,
+      stageEmpty: props.stageEmpty,
     });
   }, [
     props.character,
@@ -250,6 +253,7 @@ export const PuppetStageViewport = React.forwardRef<
     props.playheadTime,
     props.timeline,
     props.activeSubtitle,
+    props.stageEmpty,
   ]);
 
   return (
@@ -262,8 +266,10 @@ export const PuppetStageViewport = React.forwardRef<
               Merekam Langsung
             </div>
           ) : (
-            <div className="px-2 py-0.5 rounded bg-[#1F242C] border border-[#2A303B] text-[10px] text-[#C8CFD9] truncate max-w-[260px]">
-              {props.actors.length > 1
+            <div className="px-2 py-0.5 rounded bg-[#1F242C] border border-[#2A303B] text-[10px] text-[#C8CFD9] truncate max-w-[280px]">
+              {props.stageEmpty
+                ? 'Panggung kosong · Pilih karakter atau susun naskah'
+                : props.actors.length > 1
                 ? `${props.actors.length} karakter · Klik untuk memilih`
                 : `${props.character.name} · ${getRigStatusLabel(props.character)}`}
             </div>

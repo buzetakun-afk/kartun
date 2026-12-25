@@ -225,13 +225,15 @@ export default function App() {
   const recordSampleTimeByTrackRef = useRef<Record<string, number>>({});
   const storyTimerRef = useRef<number | null>(null);
   const storyMoveRafRef = useRef<number | null>(null);
-  const storyTweenRef = useRef<{
-    actorInstanceId: string;
-    fromX: number;
-    toX: number;
-    durationMs: number;
-    elapsedMs: number;
-  } | null>(null);
+  const storyTweensRef = useRef<
+    Array<{
+      actorInstanceId: string;
+      fromX: number;
+      toX: number;
+      durationMs: number;
+      elapsedMs: number;
+    }>
+  >([]);
   const storyStepStartRef = useRef<number | null>(null);
   const storyStepWaitMsRef = useRef<number>(0);
   const storyRemainingMsRef = useRef<number | null>(null);
@@ -536,49 +538,71 @@ export default function App() {
       window.cancelAnimationFrame(storyMoveRafRef.current);
       storyMoveRafRef.current = null;
     }
-    if (!storyTweenRef.current) return;
+    if (storyTweensRef.current.length === 0) return;
     let last = performance.now();
     const tick = (now: number) => {
-      const meta = storyTweenRef.current;
-      if (!meta) {
+      const tweens = storyTweensRef.current;
+      if (tweens.length === 0) {
         storyMoveRafRef.current = null;
         return;
       }
       const dt = Math.min(80, Math.max(0, now - last));
       last = now;
-      meta.elapsedMs = Math.min(meta.durationMs, meta.elapsedMs + dt);
-      const rawT = Math.min(1, meta.elapsedMs / Math.max(1, meta.durationMs));
-      const eased = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
-      const nx = Number((meta.fromX + (meta.toX - meta.fromX) * eased).toFixed(1));
-      const done = rawT >= 1;
+      const updates = new Map<string, { x: number; done: boolean }>();
+      const remaining: typeof tweens = [];
+      for (const meta of tweens) {
+        meta.elapsedMs = Math.min(meta.durationMs, meta.elapsedMs + dt);
+        const rawT = Math.min(1, meta.elapsedMs / Math.max(1, meta.durationMs));
+        const eased = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
+        const nx = Number((meta.fromX + (meta.toX - meta.fromX) * eased).toFixed(1));
+        const done = rawT >= 1;
+        updates.set(meta.actorInstanceId, { x: nx, done });
+        if (!done) remaining.push(meta);
+      }
+      storyTweensRef.current = remaining;
       setProject((curr) => {
-        const isTargetActive = curr.activeActorId === meta.actorInstanceId;
-        const isRidingOrSitting = curr.props.some(
-          (p) =>
-            p.attachedToActorId === meta.actorInstanceId &&
-            (p.attachMode === 'ride' || p.attachMode === 'sit')
-        );
-        const finishMovement: MovementId = isRidingOrSitting ? 'sit' : 'idle';
-        const list = (curr.actors ?? []).map((a) =>
-          a.instanceId === meta.actorInstanceId
-            ? {
-                ...a,
-                transform: { ...a.transform, x: nx },
-                movement: done ? finishMovement : a.movement,
-              }
-            : a
-        );
+        const activeUpdate = curr.activeActorId
+          ? updates.get(curr.activeActorId)
+          : undefined;
+        const activeIsRidingOrSitting = curr.activeActorId
+          ? curr.props.some(
+              (p) =>
+                p.attachedToActorId === curr.activeActorId &&
+                (p.attachMode === 'ride' || p.attachMode === 'sit')
+            )
+          : false;
+        const list = (curr.actors ?? []).map((a) => {
+          const upd = updates.get(a.instanceId);
+          if (!upd) return a;
+          const isRidingOrSitting = curr.props.some(
+            (p) =>
+              p.attachedToActorId === a.instanceId &&
+              (p.attachMode === 'ride' || p.attachMode === 'sit')
+          );
+          const finishMovement: MovementId = isRidingOrSitting ? 'sit' : 'idle';
+          return {
+            ...a,
+            transform: { ...a.transform, x: upd.x },
+            movement: upd.done ? finishMovement : a.movement,
+          };
+        });
         return {
           ...curr,
           actors: list,
-          transform: isTargetActive ? { ...curr.transform, x: nx } : curr.transform,
-          movement: isTargetActive && done ? finishMovement : curr.movement,
+          transform: activeUpdate
+            ? { ...curr.transform, x: activeUpdate.x }
+            : curr.transform,
+          movement:
+            activeUpdate && activeUpdate.done
+              ? activeIsRidingOrSitting
+                ? 'sit'
+                : 'idle'
+              : curr.movement,
         };
       });
-      if (!done) {
+      if (remaining.length > 0) {
         storyMoveRafRef.current = window.requestAnimationFrame(tick);
       } else {
-        storyTweenRef.current = null;
         storyMoveRafRef.current = null;
       }
     };
@@ -639,20 +663,20 @@ export default function App() {
         window.cancelAnimationFrame(storyMoveRafRef.current);
         storyMoveRafRef.current = null;
       }
-      storyTweenRef.current = null;
+      storyTweensRef.current = [];
       storyRemainingMsRef.current = null;
       storyStepStartRef.current = null;
       setIsPlaying(false);
       setStudioMode('stage');
 
-      const tweenBox: {
-        value: {
+      const tweensBox: {
+        list: Array<{
           actorInstanceId: string;
           fromX: number;
           toX: number;
           durationMs: number;
-        } | null;
-      } = { value: null };
+        }>;
+      } = { list: [] };
 
       const pickSpawnX = (existing: StageActor[]): number => {
         const candidates = [-320, 320, -210, 210, -100, 100, 0];
@@ -688,39 +712,28 @@ export default function App() {
         };
       };
 
-      // flushSync: hitung tujuan perpindahan SEKARANG, sebelum tweenBox dicek di bawah
+      // flushSync: hitung tujuan perpindahan SEKARANG, sebelum tweensBox dicek di bawah
       flushSync(() => setProject((curr) => {
         const synced = syncActiveActor(curr);
         let list = [...(synced.actors ?? [])];
-        if (list.length === 0) {
-          const char = storyCharactersRef.current.find(
-            (c) => c.id === synced.activeCharacterId
-          );
-          list = [
-            {
-              instanceId: synced.activeActorId ?? 'actor-main',
-              characterId: synced.activeCharacterId,
-              label: char ? getShortCharName(char.name) : 'Karakter',
-              transform: { ...synced.transform },
-              facing: synced.facing,
-              pose: clonePose(synced.pose),
-              expression: synced.expression,
-              movement: synced.movement,
-              movementSpeed: synced.movementSpeed,
-              speechText: synced.speechText,
-              showSpeechBubble: synced.showSpeechBubble,
-            },
-          ];
-        }
 
+        const bgChanged =
+          Boolean(step.backgroundPreset) &&
+          step.backgroundPreset !== synced.background.preset;
         const nextBackground = step.backgroundPreset
           ? { ...synced.background, preset: step.backgroundPreset }
           : synced.background;
+        // Saat ganti latar, bersihkan properti lepas/parkir yang tidak dipegang atau dinaiki karakter
+        let nextProps = bgChanged
+          ? synced.props.filter((p) => Boolean(p.attachedToActorId))
+          : synced.props;
 
         if (step.action === 'background') {
           return {
             ...synced,
             background: nextBackground,
+            props: nextProps,
+            actors: list,
           };
         }
 
@@ -736,30 +749,45 @@ export default function App() {
               : a.movement,
         }));
 
-        // Auto-spawn acting character if missing
+        // Auto-spawn acting character if missing (do NOT inject unrelated fallback actor)
         let actorIdx = list.findIndex((a) => a.characterId === step.actorCharacterId);
+        let actorWasSpawned = false;
         if (actorIdx === -1) {
           const spawned = makeSpawnActor(step.actorCharacterId, list);
           list.push(spawned);
           actorIdx = list.length - 1;
+          actorWasSpawned = true;
         }
 
         // Auto-spawn target character if mentioned & missing
         let targetIdx = -1;
+        let targetWasSpawned = false;
         if (step.targetCharacterId && step.targetCharacterId !== step.actorCharacterId) {
           targetIdx = list.findIndex((a) => a.characterId === step.targetCharacterId);
           if (targetIdx === -1) {
             const spawnedTarget = makeSpawnActor(step.targetCharacterId, list);
             list.push(spawnedTarget);
             targetIdx = list.length - 1;
+            targetWasSpawned = true;
           }
         }
 
         const actor = { ...list[actorIdx], transform: { ...list[actorIdx].transform } };
-        const target = targetIdx >= 0 ? { ...list[targetIdx] } : null;
+        const target =
+          targetIdx >= 0
+            ? { ...list[targetIdx], transform: { ...list[targetIdx].transform } }
+            : null;
         const otherActor = target ?? list.find((_, idx) => idx !== actorIdx) ?? null;
 
-        let nextProps = synced.props;
+        if (
+          actorWasSpawned &&
+          step.action === 'action' &&
+          (step.movement === 'walk' || step.movement === 'run')
+        ) {
+          actor.transform.x = -260;
+          actor.facing = 1;
+        }
+
         if (step.action === 'prop-use' && step.propId) {
           const meta = getBuiltinPropMeta(step.propId);
           if (meta) {
@@ -835,7 +863,7 @@ export default function App() {
                   : 40;
                 actor.facing = side === 'left' ? 1 : -1;
                 actor.transform = { ...actor.transform, x: startX };
-                tweenBox.value = {
+                tweensBox.list.push({
                   actorInstanceId: actor.instanceId,
                   fromX: startX,
                   toX: endX,
@@ -843,7 +871,7 @@ export default function App() {
                     320,
                     Math.min(2200, step.durationSec * 850) / storySpeedRef.current
                   ),
-                };
+                });
               } else {
                 actor.transform = { ...actor.transform, x: targetProp.x };
               }
@@ -940,27 +968,57 @@ export default function App() {
           }
           if (step.expression) actor.expression = step.expression;
         } else if (step.action === 'approach' && target) {
-          const side = actor.transform.x <= target.transform.x ? -1 : 1;
-          const desiredX = Math.max(-420, Math.min(420, target.transform.x + side * 165));
-          const dir: 1 | -1 = target.transform.x >= actor.transform.x ? 1 : -1;
-          actor.facing = dir;
-          target.facing = dir === 1 ? -1 : 1;
-          actor.movement = step.movement === 'run' ? 'run' : 'walk';
-          if (step.expression) actor.expression = step.expression;
-          if (Math.abs(desiredX - actor.transform.x) > 8) {
-            tweenBox.value = {
-              actorInstanceId: actor.instanceId,
-              fromX: actor.transform.x,
-              toX: desiredX,
-              durationMs: Math.max(
-                220,
-                Math.min(1500, step.durationSec * 780) / storySpeedRef.current
-              ),
-            };
-          } else {
+          if (targetWasSpawned) {
+            // Karakter baru muncul berjalan masuk dari pinggir layar berlawanan arah
+            const enterSide: 1 | -1 = actor.transform.x <= 0 ? 1 : -1;
+            const startX = enterSide === 1 ? 520 : -520;
+            const endX = Math.max(
+              -360,
+              Math.min(360, actor.transform.x + enterSide * 175)
+            );
+            actor.facing = enterSide;
             actor.movement = 'idle';
+            if (step.expression) actor.expression = step.expression;
+            target.transform.x = startX;
+            target.facing = enterSide === 1 ? -1 : 1;
+            target.movement = step.movement === 'run' ? 'run' : 'walk';
+            tweensBox.list.push({
+              actorInstanceId: target.instanceId,
+              fromX: startX,
+              toX: endX,
+              durationMs: Math.max(
+                360,
+                Math.min(1800, step.durationSec * 820) / storySpeedRef.current
+              ),
+            });
+            list[targetIdx] = target;
+          } else {
+            const side = actor.transform.x <= target.transform.x ? -1 : 1;
+            const desiredX = Math.max(-420, Math.min(420, target.transform.x + side * 165));
+            const dir: 1 | -1 = target.transform.x >= actor.transform.x ? 1 : -1;
+            actor.facing = dir;
+            target.facing = dir === 1 ? -1 : 1;
+            if (step.expression) actor.expression = step.expression;
+            if (step.movement === 'stop') {
+              actor.movement = 'idle';
+            } else {
+              actor.movement = step.movement === 'run' ? 'run' : 'walk';
+              if (Math.abs(desiredX - actor.transform.x) > 8) {
+                tweensBox.list.push({
+                  actorInstanceId: actor.instanceId,
+                  fromX: actor.transform.x,
+                  toX: desiredX,
+                  durationMs: Math.max(
+                    220,
+                    Math.min(1500, step.durationSec * 780) / storySpeedRef.current
+                  ),
+                });
+              } else {
+                actor.movement = 'idle';
+              }
+            }
+            list[targetIdx] = target;
           }
-          list[targetIdx] = target;
         } else if (step.action === 'away' && target) {
           const awayDir: 1 | -1 = actor.transform.x <= target.transform.x ? -1 : 1;
           const desiredX = Math.max(-420, Math.min(420, actor.transform.x + awayDir * 190));
@@ -968,7 +1026,7 @@ export default function App() {
           actor.movement = step.movement === 'run' ? 'run' : 'walk';
           if (step.expression) actor.expression = step.expression;
           if (Math.abs(desiredX - actor.transform.x) > 8) {
-            tweenBox.value = {
+            tweensBox.list.push({
               actorInstanceId: actor.instanceId,
               fromX: actor.transform.x,
               toX: desiredX,
@@ -976,7 +1034,7 @@ export default function App() {
                 220,
                 Math.min(1500, step.durationSec * 780) / storySpeedRef.current
               ),
-            };
+            });
           } else {
             actor.movement = 'idle';
           }
@@ -991,7 +1049,7 @@ export default function App() {
           const desiredX = Math.max(-420, actor.transform.x - 190);
           actor.facing = -1;
           actor.movement = step.movement ?? 'walk';
-          tweenBox.value = {
+          tweensBox.list.push({
             actorInstanceId: actor.instanceId,
             fromX: actor.transform.x,
             toX: desiredX,
@@ -999,12 +1057,12 @@ export default function App() {
               220,
               Math.min(1400, step.durationSec * 760) / storySpeedRef.current
             ),
-          };
+          });
         } else if (step.action === 'move-right') {
           const desiredX = Math.min(420, actor.transform.x + 190);
           actor.facing = 1;
           actor.movement = step.movement ?? 'walk';
-          tweenBox.value = {
+          tweensBox.list.push({
             actorInstanceId: actor.instanceId,
             fromX: actor.transform.x,
             toX: desiredX,
@@ -1012,13 +1070,13 @@ export default function App() {
               220,
               Math.min(1400, step.durationSec * 760) / storySpeedRef.current
             ),
-          };
+          });
         } else if (step.action === 'center') {
           const desiredX = 0;
           actor.facing = desiredX >= actor.transform.x ? 1 : -1;
           actor.movement = step.movement ?? 'walk';
           if (Math.abs(desiredX - actor.transform.x) > 8) {
-            tweenBox.value = {
+            tweensBox.list.push({
               actorInstanceId: actor.instanceId,
               fromX: actor.transform.x,
               toX: desiredX,
@@ -1026,7 +1084,7 @@ export default function App() {
                 220,
                 Math.min(1400, step.durationSec * 760) / storySpeedRef.current
               ),
-            };
+            });
           } else {
             actor.movement = 'idle';
           }
@@ -1075,7 +1133,7 @@ export default function App() {
               actor.facing = actor.facing === 1 ? -1 : 1;
               toX = limit(fromX + actor.facing * 190);
             }
-            tweenBox.value = {
+            tweensBox.list.push({
               actorInstanceId: actor.instanceId,
               fromX,
               toX,
@@ -1083,7 +1141,7 @@ export default function App() {
                 220,
                 Math.min(1500, step.durationSec * 780) / storySpeedRef.current
               ),
-            };
+            });
           }
         } else if (step.action === 'expression') {
           actor.expression = step.expression ?? 'neutral';
@@ -1110,8 +1168,8 @@ export default function App() {
         };
       }));
 
-      if (tweenBox.value) {
-        storyTweenRef.current = { ...tweenBox.value, elapsedMs: 0 };
+      if (tweensBox.list.length > 0) {
+        storyTweensRef.current = tweensBox.list.map((t) => ({ ...t, elapsedMs: 0 }));
         runStoryTween();
       }
     },
@@ -1127,7 +1185,7 @@ export default function App() {
       setIsStoryPlaying(false);
       setStoryStepIndex(-1);
       storyRemainingMsRef.current = null;
-      storyTweenRef.current = null;
+      storyTweensRef.current = [];
       stopAllStorySpeaking();
       return;
     }
@@ -1158,7 +1216,7 @@ export default function App() {
       } else {
         setIsStoryPlaying(false);
         setStoryStepIndex(-1);
-        storyTweenRef.current = null;
+        storyTweensRef.current = [];
         stopAllStorySpeaking();
         notify('Cerita selesai diputar!');
       }
@@ -1205,7 +1263,7 @@ export default function App() {
     const startIdx =
       storyStepIndex >= 0 && storyStepIndex < steps.length ? storyStepIndex : 0;
     storyRemainingMsRef.current = null;
-    storyTweenRef.current = null;
+    storyTweensRef.current = [];
     setStoryStepIndex(startIdx);
     executeStoryStep(startIdx);
     setIsStoryPlaying(true);
@@ -1216,7 +1274,7 @@ export default function App() {
     if (steps.length === 0) return;
     cancelStoryTimers();
     storyRemainingMsRef.current = null;
-    storyTweenRef.current = null;
+    storyTweensRef.current = [];
     const nextIdx = storyStepIndex + 1;
     if (nextIdx >= steps.length) {
       setIsStoryPlaying(false);
@@ -1232,11 +1290,47 @@ export default function App() {
   const handleStoryStopReset = useCallback(() => {
     cancelStoryTimers();
     storyRemainingMsRef.current = null;
-    storyTweenRef.current = null;
+    storyTweensRef.current = [];
     setIsStoryPlaying(false);
     setStoryStepIndex(-1);
     stopAllStorySpeaking();
   }, [cancelStoryTimers, stopAllStorySpeaking]);
+
+  const handleNewVideo = useCallback(() => {
+    cancelStoryTimers();
+    stopCharacterSpeech();
+    storyRemainingMsRef.current = null;
+    storyTweensRef.current = [];
+    setIsStoryPlaying(false);
+    setStoryStepIndex(-1);
+    setIsPlaying(false);
+    setIsRecording(false);
+    setPlayheadTime(0);
+    setSelectedBoneId(null);
+    setActivePropId(null);
+    setCharacterSelected(false);
+    setProject((curr) => ({
+      ...curr,
+      storyRawText: '',
+      storySteps: [],
+      actors: [],
+      activeActorId: undefined,
+      props: [],
+      speechText: '',
+      showSpeechBubble: false,
+      cameraView: 'front',
+      transform: { ...DEFAULT_TRANSFORM },
+      pose: createZeroPose(),
+      expression: 'neutral',
+      movement: 'idle',
+      timeline: {
+        ...curr.timeline,
+        keyframes: [],
+      },
+    }));
+    stageRef.current?.resetCamera();
+    notify('Panggung dibersihkan. Siap untuk video baru!');
+  }, [cancelStoryTimers, notify]);
 
   const handleStoryJumpToStep = useCallback(
     (index: number) => {
@@ -1244,7 +1338,7 @@ export default function App() {
       if (index < 0 || index >= steps.length) return;
       cancelStoryTimers();
       storyRemainingMsRef.current = null;
-      storyTweenRef.current = null;
+      storyTweensRef.current = [];
       setStoryStepIndex(index);
       executeStoryStep(index);
     },
@@ -2599,6 +2693,7 @@ export default function App() {
             playheadTime={playheadTime}
             timeline={project.timeline}
             isRecording={isRecording}
+            stageEmpty={(project.actors ?? []).length === 0}
             activeSubtitle={(() => {
               if (storyStepIndex < 0) return undefined;
               const currentStep = project.storySteps?.[storyStepIndex];
@@ -2742,6 +2837,7 @@ export default function App() {
           }
           onToggleFaceOverlay={handleToggleFaceOverlay}
           characters={characters}
+          activeStageCharacterIds={(project.actors ?? []).map((a) => a.characterId)}
           storyRawText={project.storyRawText ?? ''}
           storySteps={project.storySteps ?? []}
           storyStepIndex={storyStepIndex}
@@ -2753,7 +2849,7 @@ export default function App() {
             if (storySteps.length === 0 || storyStepIndex >= storySteps.length) {
               cancelStoryTimers();
               storyRemainingMsRef.current = null;
-              storyTweenRef.current = null;
+              storyTweensRef.current = [];
               setIsStoryPlaying(false);
               setStoryStepIndex(-1);
               stopAllStorySpeaking();
@@ -2767,6 +2863,7 @@ export default function App() {
           onStoryPlayToggle={handleStoryPlayToggle}
           onStoryNextStep={handleStoryNextStep}
           onStoryStopReset={handleStoryStopReset}
+          onNewVideo={handleNewVideo}
           onStoryJumpToStep={handleStoryJumpToStep}
           voiceEnabled={voiceEnabled}
           onToggleVoice={handleToggleVoice}

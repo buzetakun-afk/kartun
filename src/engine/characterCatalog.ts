@@ -3,12 +3,14 @@ import { Graphics } from 'pixi.js';
 import { createStarterBones } from './skeleton';
 import { evaluateFaceExpression } from './animations';
 
-export type CharacterSpecies = 'human' | 'cow' | 'bird' | 'fish';
+export type CharacterSpecies = 'human' | 'cow' | 'bird' | 'fish' | 'cat';
+export type CharacterCategory = 'warga' | 'profesi' | 'hewan';
 
 export interface BuiltinCharacterMeta {
   id: string;
   name: string;
   species: CharacterSpecies;
+  category?: CharacterCategory;
   roleLabel: string;
   skin: number;
   skinShade: number;
@@ -34,7 +36,23 @@ export interface BuiltinCharacterMeta {
     | 'darma'
     | 'sapi'
     | 'burung'
-    | 'ikan';
+    | 'ikan'
+    | 'polisi'
+    | 'tentara'
+    | 'dokter'
+    | 'perawat'
+    | 'pemadam'
+    | 'satpam'
+    | 'guru'
+    | 'koki'
+    | 'petani'
+    | 'proyek'
+    | 'ojol'
+    | 'hakim'
+    | 'pedagang'
+    | 'anak_sd'
+    | 'nenek'
+    | 'kucing';
 }
 
 export const BUILTIN_CHARACTER_META: BuiltinCharacterMeta[] = [
@@ -236,6 +254,375 @@ export const BUILTIN_CHARACTER_META: BuiltinCharacterMeta[] = [
     avatarAccent: '#FDF1D6',
     style: 'ikan',
   },
+  // 16 Karakter Baru (Profesi, Warga & Hewan)
+  {
+    id: 'starter-polisi',
+    name: 'Pak Polisi (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Polisi',
+    skin: 0xdca77e,
+    skinShade: 0xc28c63,
+    outfit: 0x9c8265,
+    outfitDark: 0x766048,
+    accent: 0xe5a035,
+    secondary: 0x3b2f24,
+    hair: 0x221d1a,
+    hairHighlight: 0x3f3630,
+    shoe: 0x1c1e24,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#DCA77E',
+    avatarPrimary: '#9C8265',
+    avatarHair: '#3B2F24',
+    avatarAccent: '#E5A035',
+    style: 'polisi',
+  },
+  {
+    id: 'starter-tentara',
+    name: 'Tentara (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · TNI',
+    skin: 0xd8a074,
+    skinShade: 0xbe865b,
+    outfit: 0x4f6b3c,
+    outfitDark: 0x364b29,
+    accent: 0x8d7b4b,
+    secondary: 0x35472b,
+    hair: 0x1f1b17,
+    hairHighlight: 0x3a322a,
+    shoe: 0x1c1e24,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#D8A074',
+    avatarPrimary: '#4F6B3C',
+    avatarHair: '#364B29',
+    avatarAccent: '#8D7B4B',
+    style: 'tentara',
+  },
+  {
+    id: 'starter-dokter',
+    name: 'Dokter (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Medis',
+    skin: 0xf1c7a4,
+    skinShade: 0xdead86,
+    outfit: 0xf5f7fa,
+    outfitDark: 0xd3dae3,
+    accent: 0x2d9cdb,
+    secondary: 0x2c4866,
+    hair: 0x231e1b,
+    hairHighlight: 0x473d36,
+    shoe: 0x2b313a,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#F1C7A4',
+    avatarPrimary: '#F5F7FA',
+    avatarHair: '#231E1B',
+    avatarAccent: '#2D9CDB',
+    style: 'dokter',
+  },
+  {
+    id: 'starter-perawat',
+    name: 'Perawat (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Medis',
+    skin: 0xf4ccb0,
+    skinShade: 0xe3b492,
+    outfit: 0x45b3a8,
+    outfitDark: 0x2d8a81,
+    accent: 0xffffff,
+    secondary: 0xeef6f6,
+    hair: 0x261d19,
+    hairHighlight: 0x4a3830,
+    shoe: 0xf2f5f7,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#F4CCB0',
+    avatarPrimary: '#45B3A8',
+    avatarHair: '#261D19',
+    avatarAccent: '#FFFFFF',
+    style: 'perawat',
+  },
+  {
+    id: 'starter-pemadam',
+    name: 'Pemadam (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Damkar',
+    skin: 0xdea97e,
+    skinShade: 0xc28e64,
+    outfit: 0xc93b32,
+    outfitDark: 0x99261f,
+    accent: 0xf5d442,
+    secondary: 0x2e323c,
+    hair: 0x231d19,
+    hairHighlight: 0x42362e,
+    shoe: 0x1a1d24,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#DEA97E',
+    avatarPrimary: '#C93B32',
+    avatarHair: '#C93B32',
+    avatarAccent: '#F5D442',
+    style: 'pemadam',
+  },
+  {
+    id: 'starter-satpam',
+    name: 'Satpam (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Keamanan',
+    skin: 0xd9a277,
+    skinShade: 0xbd875e,
+    outfit: 0x263f6e,
+    outfitDark: 0x1a2c4f,
+    accent: 0xeef2f6,
+    secondary: 0x1e2533,
+    hair: 0x211c19,
+    hairHighlight: 0x3e3530,
+    shoe: 0x191b22,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#D9A277',
+    avatarPrimary: '#263F6E',
+    avatarHair: '#1A2C4F',
+    avatarAccent: '#EEF2F6',
+    style: 'satpam',
+  },
+  {
+    id: 'starter-guru',
+    name: 'Guru (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Pendidik',
+    skin: 0xf0c49e,
+    skinShade: 0xdba980,
+    outfit: 0xb68a5c,
+    outfitDark: 0x8f6941,
+    accent: 0xf5efe6,
+    secondary: 0x3e362e,
+    hair: 0x2a201b,
+    hairHighlight: 0x4d3c33,
+    shoe: 0x3d2a1c,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#F0C49E',
+    avatarPrimary: '#B68A5C',
+    avatarHair: '#2A201B',
+    avatarAccent: '#F5EFE6',
+    style: 'guru',
+  },
+  {
+    id: 'starter-koki',
+    name: 'Koki (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Kuliner',
+    skin: 0xf2c59f,
+    skinShade: 0xdea97f,
+    outfit: 0xf6f7f9,
+    outfitDark: 0xd6dbe2,
+    accent: 0xd94b4b,
+    secondary: 0x2d3138,
+    hair: 0x2e231c,
+    hairHighlight: 0x523e31,
+    shoe: 0x22252b,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#F2C59F',
+    avatarPrimary: '#F6F7F9',
+    avatarHair: '#FFFFFF',
+    avatarAccent: '#D94B4B',
+    style: 'koki',
+  },
+  {
+    id: 'starter-petani',
+    name: 'Petani (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Pertanian',
+    skin: 0xd49b70,
+    skinShade: 0xb88157,
+    outfit: 0x6f8b58,
+    outfitDark: 0x526940,
+    accent: 0xe3c37f,
+    secondary: 0x4f3d2f,
+    hair: 0x241d17,
+    hairHighlight: 0x44372d,
+    shoe: 0x5c3e26,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#D49B70',
+    avatarPrimary: '#6F8B58',
+    avatarHair: '#E3C37F',
+    avatarAccent: '#8C6239',
+    style: 'petani',
+  },
+  {
+    id: 'starter-proyek',
+    name: 'Pekerja Proyek (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Konstruksi',
+    skin: 0xd69f74,
+    skinShade: 0xba845a,
+    outfit: 0xe88b2e,
+    outfitDark: 0xbf6c19,
+    accent: 0xf4f7fa,
+    secondary: 0x355070,
+    hair: 0x241e1a,
+    hairHighlight: 0x453a32,
+    shoe: 0x593a22,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#D69F74',
+    avatarPrimary: '#E88B2E',
+    avatarHair: '#F5C93B',
+    avatarAccent: '#F4F7FA',
+    style: 'proyek',
+  },
+  {
+    id: 'starter-ojol',
+    name: 'Driver Ojol (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Ojek Online',
+    skin: 0xdca77e,
+    skinShade: 0xc28d64,
+    outfit: 0x25a55f,
+    outfitDark: 0x187c45,
+    accent: 0x1c2026,
+    secondary: 0x2b303a,
+    hair: 0x201c1a,
+    hairHighlight: 0x3c3531,
+    shoe: 0x2b303a,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#DCA77E',
+    avatarPrimary: '#25A55F',
+    avatarHair: '#25A55F',
+    avatarAccent: '#1C2026',
+    style: 'ojol',
+  },
+  {
+    id: 'starter-hakim',
+    name: 'Hakim (Profesi)',
+    species: 'human',
+    category: 'profesi',
+    roleLabel: 'Profesi · Hukum',
+    skin: 0xe8bc98,
+    skinShade: 0xd1a17b,
+    outfit: 0x1f222a,
+    outfitDark: 0x12141a,
+    accent: 0xf7f8fa,
+    secondary: 0x181a20,
+    hair: 0x3a3d45,
+    hairHighlight: 0x626773,
+    shoe: 0x14161c,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#E8BC98',
+    avatarPrimary: '#1F222A',
+    avatarHair: '#3A3D45',
+    avatarAccent: '#F7F8FA',
+    style: 'hakim',
+  },
+  {
+    id: 'starter-pedagang',
+    name: 'Pedagang (Warga)',
+    species: 'human',
+    category: 'warga',
+    roleLabel: 'Warga · Pasar',
+    skin: 0xdfa97f,
+    skinShade: 0xc58e64,
+    outfit: 0xd46a4c,
+    outfitDark: 0xab4f35,
+    accent: 0xf4dfba,
+    secondary: 0x4b5c6b,
+    hair: 0x241d19,
+    hairHighlight: 0x453730,
+    shoe: 0x5c3c28,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#DFA97F',
+    avatarPrimary: '#D46A4C',
+    avatarHair: '#241D19',
+    avatarAccent: '#F4DFBA',
+    style: 'pedagang',
+  },
+  {
+    id: 'starter-anak-sd',
+    name: 'Anak SD (Warga)',
+    species: 'human',
+    category: 'warga',
+    roleLabel: 'Warga · Pelajar',
+    skin: 0xf5caa6,
+    skinShade: 0xe3b189,
+    outfit: 0xf7f8fa,
+    outfitDark: 0xd9dee6,
+    accent: 0xc93b3b,
+    secondary: 0xb83030,
+    hair: 0x211b18,
+    hairHighlight: 0x453932,
+    shoe: 0x1e222a,
+    faceOffsetY: -48,
+    faceScale: 1.03,
+    avatarSkin: '#F5CAA6',
+    avatarPrimary: '#F7F8FA',
+    avatarHair: '#211B18',
+    avatarAccent: '#C93B3B',
+    style: 'anak_sd',
+  },
+  {
+    id: 'starter-nenek',
+    name: 'Nenek (Warga)',
+    species: 'human',
+    category: 'warga',
+    roleLabel: 'Warga · Lansia',
+    skin: 0xe6bc9b,
+    skinShade: 0xd1a37f,
+    outfit: 0x7b4c80,
+    outfitDark: 0x5c3561,
+    accent: 0xf0d6a8,
+    secondary: 0x4a312c,
+    hair: 0xd9dfe8,
+    hairHighlight: 0xf2f5f9,
+    shoe: 0x3b2a24,
+    faceOffsetY: -49,
+    faceScale: 1,
+    avatarSkin: '#E6BC9B',
+    avatarPrimary: '#7B4C80',
+    avatarHair: '#D9DFE8',
+    avatarAccent: '#F0D6A8',
+    style: 'nenek',
+  },
+  {
+    id: 'starter-kucing',
+    name: 'Kucing Oren (Hewan)',
+    species: 'cat',
+    category: 'hewan',
+    roleLabel: 'Hewan · Kucing',
+    skin: 0xf29938,
+    skinShade: 0xd4781e,
+    outfit: 0xf29938,
+    outfitDark: 0xc96914,
+    accent: 0xfff3de,
+    secondary: 0xc96914,
+    hair: 0xc96914,
+    hairHighlight: 0xfbc268,
+    shoe: 0xfff3de,
+    faceOffsetY: -46,
+    faceScale: 0.98,
+    avatarSkin: '#F29938',
+    avatarPrimary: '#F29938',
+    avatarHair: '#C96914',
+    avatarAccent: '#FFF3DE',
+    style: 'kucing',
+  },
 ];
 
 export const BUILTIN_CHARACTER_IDS = new Set(
@@ -296,7 +683,7 @@ function drawHumanPart(
   switch (boneId) {
     case 'body': {
       // Lower pants / skirt
-      if (style === 'sari' || style === 'dewi') {
+      if (style === 'sari' || style === 'dewi' || style === 'perawat' || style === 'nenek' || style === 'hakim') {
         g.moveTo(-36, -12)
           .lineTo(36, -12)
           .lineTo(48, 32)
@@ -305,9 +692,11 @@ function drawHumanPart(
           .fill(secondary)
           .stroke({ color: ink, width: 3 });
         // Decorative batik/gold border on skirt
-        g.moveTo(-44, 21)
-          .quadraticCurveTo(0, 29, 44, 21)
-          .stroke({ color: accent, width: 4 });
+        if (style !== 'hakim') {
+          g.moveTo(-44, 21)
+            .quadraticCurveTo(0, 29, 44, 21)
+            .stroke({ color: accent, width: style === 'nenek' ? 5 : 4 });
+        }
       } else {
         g.roundRect(-36, -12, 72, 34, 14)
           .fill(secondary)
@@ -375,6 +764,98 @@ function drawHumanPart(
         for (const by of [-82, -62, -42, -22]) {
           g.circle(0, by, 3).fill(accent).stroke({ color: ink, width: 1.2 });
         }
+      } else if (style === 'polisi' || style === 'satpam') {
+        // Uniform shirt placket, dual chest pockets, badge & whistle cord
+        g.moveTo(0, -98).lineTo(0, 2).stroke({ color: outfitDark, width: 2.8 });
+        g.roundRect(-36, -74, 22, 18, 3).fill(outfitDark).stroke({ color: ink, width: 1.8 });
+        g.roundRect(14, -74, 22, 18, 3).fill(outfitDark).stroke({ color: ink, width: 1.8 });
+        g.circle(-25, -80, 6).fill(accent).stroke({ color: ink, width: 1.4 });
+        g.moveTo(14, -98).quadraticCurveTo(28, -76, 18, -58).stroke({ color: accent, width: 3 });
+        g.moveTo(-14, -100).lineTo(0, -82).lineTo(14, -100).stroke({ color: ink, width: 2.2 });
+      } else if (style === 'tentara') {
+        // Camo patches + tactical harness
+        g.ellipse(-24, -68, 16, 11).fill(0x2f3e24);
+        g.ellipse(22, -42, 18, 12).fill(0x6c5c3e);
+        g.ellipse(-10, -24, 15, 10).fill(0x354729);
+        g.ellipse(20, -82, 14, 9).fill(0x7c6f46);
+        g.moveTo(-26, -100).lineTo(-26, 2).moveTo(26, -100).lineTo(26, 2).stroke({ color: 0x262e1e, width: 6 });
+        g.roundRect(-38, -28, 76, 10, 3).fill(0x2f3626).stroke({ color: ink, width: 1.8 });
+      } else if (style === 'dokter') {
+        // White doctor coat open over teal shirt + stethoscope
+        g.moveTo(-16, -100).lineTo(0, -36).lineTo(16, -100).closePath().fill(accent).stroke({ color: ink, width: 2 });
+        g.moveTo(-24, -98).quadraticCurveTo(-28, -54, -10, -48).stroke({ color: 0x242933, width: 4 });
+        g.moveTo(24, -98).quadraticCurveTo(28, -54, 10, -48).stroke({ color: 0x242933, width: 4 });
+        g.circle(0, -46, 7).fill(0xb8c2d0).stroke({ color: ink, width: 2 });
+        g.roundRect(18, -42, 18, 20, 3).fill(outfitDark).stroke({ color: ink, width: 1.6 });
+        g.moveTo(24, -42).lineTo(24, -52).stroke({ color: accent, width: 3 });
+      } else if (style === 'perawat') {
+        g.moveTo(-18, -100).lineTo(0, -72).lineTo(18, -100).closePath().fill(accent).stroke({ color: ink, width: 2 });
+        g.roundRect(-34, -68, 20, 18, 3).fill(accent).stroke({ color: ink, width: 1.6 });
+        g.rect(-26, -64, 4, 10).fill(0xd94b4b);
+        g.rect(-29, -61, 10, 4).fill(0xd94b4b);
+      } else if (style === 'pemadam') {
+        // High-visibility yellow reflective stripes
+        g.rect(-42, -52, 84, 10).fill(accent).stroke({ color: ink, width: 1.4 });
+        g.rect(-40, -22, 80, 10).fill(accent).stroke({ color: ink, width: 1.4 });
+        g.moveTo(-24, -98).lineTo(-24, 2).moveTo(24, -98).lineTo(24, 2).stroke({ color: outfitDark, width: 3 });
+      } else if (style === 'guru') {
+        // Warm batik/safari pocket shirt + collar + pen
+        g.moveTo(-16, -100).lineTo(0, -76).lineTo(16, -100).closePath().fill(accent).stroke({ color: ink, width: 2 });
+        g.moveTo(0, -76).lineTo(0, 2).stroke({ color: outfitDark, width: 2.5 });
+        g.roundRect(14, -68, 20, 18, 3).fill(outfitDark).stroke({ color: ink, width: 1.8 });
+        g.moveTo(20, -68).lineTo(20, -78).stroke({ color: 0x385c94, width: 3 });
+        for (const ry of [-44, -22]) {
+          g.circle(-22, ry, 4).fill({ color: accent, alpha: 0.65 });
+          g.circle(22, ry, 4).fill({ color: accent, alpha: 0.65 });
+        }
+      } else if (style === 'koki') {
+        // Double-breasted buttons + red neckerchief + dark apron waist
+        g.moveTo(-18, -100).lineTo(0, -78).lineTo(18, -100).closePath().fill(accent).stroke({ color: ink, width: 2 });
+        for (const by of [-68, -50, -32]) {
+          g.circle(-12, by, 3.2).fill(0x2d3138);
+          g.circle(12, by, 3.2).fill(0x2d3138);
+        }
+        g.roundRect(-40, -14, 80, 24, 4).fill(accent).stroke({ color: ink, width: 2 });
+      } else if (style === 'petani') {
+        // Plaid farming shirt + cloth sash
+        for (const gx of [-22, 0, 22]) {
+          g.moveTo(gx, -96).lineTo(gx, 2).stroke({ color: outfitDark, width: 3, alpha: 0.6 });
+        }
+        for (const gy of [-72, -46, -20]) {
+          g.moveTo(-40, gy).lineTo(40, gy).stroke({ color: outfitDark, width: 3, alpha: 0.6 });
+        }
+        g.roundRect(-40, -12, 80, 18, 5).fill(accent).stroke({ color: ink, width: 2 });
+      } else if (style === 'proyek') {
+        // High-vis vest over dark tee + silver reflective strips
+        g.rect(-42, -52, 84, 9).fill(accent).stroke({ color: ink, width: 1.2 });
+        g.rect(-28, -98, 9, 98).fill(accent).stroke({ color: ink, width: 1.2 });
+        g.rect(19, -98, 9, 98).fill(accent).stroke({ color: ink, width: 1.2 });
+      } else if (style === 'ojol') {
+        // Iconic green-black ride-hailing jacket
+        g.roundRect(-14, -99, 28, 100, 6).fill(accent).stroke({ color: ink, width: 2 });
+        g.rect(-43, -52, 86, 8).fill(0xd9f5df);
+        g.moveTo(0, -99).lineTo(0, 2).stroke({ color: 0xe6f2ea, width: 2 });
+      } else if (style === 'hakim') {
+        // Black robe with crisp white judge collar bibs
+        g.roundRect(-16, -100, 14, 34, 3).fill(accent).stroke({ color: ink, width: 1.8 });
+        g.roundRect(2, -100, 14, 34, 3).fill(accent).stroke({ color: ink, width: 1.8 });
+        g.roundRect(-24, -102, 48, 10, 4).fill(outfitDark).stroke({ color: ink, width: 1.8 });
+      } else if (style === 'pedagang') {
+        // Market apron + waist money pouch
+        g.roundRect(-26, -68, 52, 74, 8).fill(accent).stroke({ color: ink, width: 2.2 });
+        g.moveTo(-22, -98).lineTo(-22, -68).moveTo(22, -98).lineTo(22, -68).stroke({ color: accent, width: 5 });
+        g.roundRect(-30, -14, 60, 16, 6).fill(0x6e4a2d).stroke({ color: ink, width: 2 });
+      } else if (style === 'anak_sd') {
+        // Red & white Indonesian elementary school uniform + tie
+        g.moveTo(-18, -100).lineTo(0, -80).lineTo(18, -100).closePath().fill(0xf0f2f6).stroke({ color: ink, width: 1.8 });
+        g.poly([-5, -84, 5, -84, 8, -32, 0, -20, -8, -32]).fill(accent).stroke({ color: ink, width: 1.8 });
+        g.roundRect(-38, -8, 76, 18, 4).fill(secondary).stroke({ color: ink, width: 2 });
+      } else if (style === 'nenek') {
+        // Traditional kebaya with soft golden brooches
+        g.moveTo(-16, -100).lineTo(0, -56).lineTo(16, -100).closePath().fill(accent).stroke({ color: ink, width: 2 });
+        g.circle(0, -68, 5).fill(0xf2c15a).stroke({ color: ink, width: 1.4 });
+        g.circle(0, -48, 5).fill(0xf2c15a).stroke({ color: ink, width: 1.4 });
+        g.circle(0, -28, 5).fill(0xf2c15a).stroke({ color: ink, width: 1.4 });
       }
 
       // Belt & buckle
@@ -391,9 +872,13 @@ function drawHumanPart(
         // Side ponytail + cute ribbon
         g.ellipse(54, -74, 24, 34).fill(hair).stroke({ color: ink, width: 3 });
         g.circle(46, -98, 9).fill(0xf06a82).stroke({ color: ink, width: 2.2 });
-      } else if (style === 'dewi') {
+      } else if (style === 'dewi' || style === 'guru') {
         // Flowing shoulder bob
-        g.roundRect(-62, -104, 124, 96, 36).fill(hair).stroke({ color: ink, width: 3 });
+        g.roundRect(-62, -104, 124, style === 'guru' ? 68 : 96, 36).fill(hair).stroke({ color: ink, width: 3 });
+      } else if (style === 'nenek') {
+        // Classic white hair bun (sanggul) with golden hairpin
+        g.circle(46, -98, 22).fill(hair).stroke({ color: ink, width: 3 });
+        g.moveTo(26, -110).lineTo(66, -86).stroke({ color: 0xf2c15a, width: 4, cap: 'round' });
       }
 
       // Ears
@@ -472,6 +957,62 @@ function drawHumanPart(
         g.roundRect(39, -76, 16, 30, 6).fill(hair).stroke({ color: ink, width: 2.4 });
         g.roundRect(-48, -122, 96, 40, 9).fill(0x20232b).stroke({ color: ink, width: 3 });
         g.roundRect(-46, -89, 92, 6, 2).fill(accent);
+      } else if (style === 'polisi' || style === 'satpam') {
+        // Peaked service cap with emblem
+        g.roundRect(-58, -126, 116, 40, 14).fill(style === 'polisi' ? 0x3d3024 : 0x1a2c4f).stroke({ color: ink, width: 3 });
+        g.roundRect(-64, -92, 128, 12, 6).fill(0x16191f).stroke({ color: ink, width: 2.4 });
+        g.circle(0, -108, 9).fill(style === 'polisi' ? 0xe5a035 : 0xeef2f6).stroke({ color: ink, width: 1.8 });
+      } else if (style === 'tentara') {
+        // Military green beret tilted with gold pin
+        g.moveTo(-54, -84).quadraticCurveTo(-50, -132, 14, -128).quadraticCurveTo(64, -124, 58, -82).closePath().fill(0x264222).stroke({ color: ink, width: 3 });
+        g.roundRect(-52, -90, 104, 10, 4).fill(0x1b2419).stroke({ color: ink, width: 2 });
+        g.circle(-24, -104, 6.5).fill(0xe5a035).stroke({ color: ink, width: 1.5 });
+      } else if (style === 'perawat') {
+        // Classic hair + crisp white nurse cap with red cross
+        g.moveTo(-55, -62).quadraticCurveTo(-56, -112, 0, -114).quadraticCurveTo(56, -112, 55, -62).quadraticCurveTo(28, -88, 0, -82).quadraticCurveTo(-28, -88, -55, -62).closePath().fill(hair).stroke({ color: ink, width: 2.8 });
+        g.poly([-34, -102, -26, -132, 26, -132, 34, -102]).fill(0xffffff).stroke({ color: ink, width: 2.6 });
+        g.rect(-4, -126, 8, 18).fill(0xd94b4b);
+        g.rect(-9, -121, 18, 8).fill(0xd94b4b);
+      } else if (style === 'pemadam') {
+        // Firefighter red helmet with yellow ridge & badge
+        g.moveTo(-60, -76).quadraticCurveTo(-58, -134, 0, -134).quadraticCurveTo(58, -134, 60, -76).closePath().fill(outfit).stroke({ color: ink, width: 3 });
+        g.roundRect(-66, -86, 132, 12, 6).fill(outfitDark).stroke({ color: ink, width: 2.4 });
+        g.roundRect(-12, -132, 24, 38, 6).fill(accent).stroke({ color: ink, width: 2 });
+      } else if (style === 'koki') {
+        // Tall puffy white chef hat (toque)
+        g.circle(-28, -128, 22).fill(0xffffff).stroke({ color: ink, width: 2.8 });
+        g.circle(0, -136, 26).fill(0xffffff).stroke({ color: ink, width: 2.8 });
+        g.circle(28, -128, 22).fill(0xffffff).stroke({ color: ink, width: 2.8 });
+        g.roundRect(-44, -122, 88, 38, 6).fill(0xffffff).stroke({ color: ink, width: 2.8 });
+      } else if (style === 'petani') {
+        // Wide conical Indonesian woven bamboo caping hat
+        g.poly([-84, -84, 0, -144, 84, -84]).fill(0xe3c37f).stroke({ color: ink, width: 3 });
+        g.moveTo(-60, -98).lineTo(60, -98).moveTo(-36, -118).lineTo(36, -118).stroke({ color: 0xb8914b, width: 2.2 });
+        g.moveTo(-54, -84).quadraticCurveTo(0, -72, 54, -84).stroke({ color: 0x8c6239, width: 3 });
+      } else if (style === 'proyek') {
+        // Yellow construction hard hat
+        g.moveTo(-58, -80).quadraticCurveTo(-56, -132, 0, -132).quadraticCurveTo(56, -132, 58, -80).closePath().fill(0xf5c93b).stroke({ color: ink, width: 3 });
+        g.roundRect(-64, -86, 128, 11, 5).fill(0xd9a818).stroke({ color: ink, width: 2.4 });
+        g.roundRect(-8, -132, 16, 46, 5).fill(0xffe066).stroke({ color: ink, width: 1.8 });
+      } else if (style === 'ojol') {
+        // Iconic green ride-hailing helmet with clear visor rim
+        g.moveTo(-58, -68).quadraticCurveTo(-60, -128, 0, -128).quadraticCurveTo(60, -128, 58, -68).quadraticCurveTo(32, -88, 0, -88).quadraticCurveTo(-32, -88, -58, -68).closePath().fill(0x25a55f).stroke({ color: ink, width: 3 });
+        g.roundRect(-52, -96, 104, 18, 8).fill({ color: 0xcbeeff, alpha: 0.48 }).stroke({ color: ink, width: 2 });
+        g.rect(-56, -108, 112, 8).fill(0x182026);
+      } else if (style === 'dokter' || style === 'guru' || style === 'hakim' || style === 'anak_sd' || style === 'pedagang' || style === 'nenek') {
+        // Neat hair / white hair for nenek
+        g.moveTo(-55, -66)
+          .quadraticCurveTo(-58, -118, 0, -120)
+          .quadraticCurveTo(58, -118, 55, -66)
+          .quadraticCurveTo(28, -90, 0, -84)
+          .quadraticCurveTo(-28, -90, -55, -66)
+          .closePath()
+          .fill(hair)
+          .stroke({ color: ink, width: 3 });
+        if (style === 'pedagang') {
+          g.roundRect(-54, -90, 108, 12, 5).fill(0xd94b4b).stroke({ color: ink, width: 2 });
+        }
+        g.moveTo(-20, -106).quadraticCurveTo(0, -114, 20, -105).stroke({ color: hairHighlight, width: 3.5, cap: 'round' });
       }
 
       // Cute subtle nose
@@ -865,6 +1406,143 @@ function drawFishPart(g: Graphics, boneId: BoneId): void {
   }
 }
 
+function drawCatPart(g: Graphics, boneId: BoneId): void {
+  const ink = 0x171a21;
+  const orange = 0xf29938;
+  const stripe = 0xc96914;
+  const cream = 0xfff3de;
+  const pink = 0xf2a3ad;
+  const bell = 0xe5a035;
+
+  switch (boneId) {
+    case 'body': {
+      // Cute curled orange tabby tail
+      g.moveTo(30, 0)
+        .bezierCurveTo(78, 8, 86, -48, 56, -72)
+        .stroke({ color: orange, width: 16, cap: 'round' });
+      g.moveTo(30, 0)
+        .bezierCurveTo(78, 8, 86, -48, 56, -72)
+        .stroke({ color: ink, width: 2.8, cap: 'round' });
+      g.circle(56, -72, 6).fill(cream);
+
+      // Plump cat torso
+      g.roundRect(-48, -100, 96, 120, 44).fill(orange).stroke({ color: ink, width: 3.2 });
+      // Cream chest/belly patch
+      g.ellipse(0, -34, 28, 42).fill(cream);
+      // Tabby stripes on flanks
+      g.roundRect(-46, -66, 20, 8, 4).fill(stripe);
+      g.roundRect(-46, -48, 16, 8, 4).fill(stripe);
+      g.roundRect(26, -66, 20, 8, 4).fill(stripe);
+      g.roundRect(30, -48, 16, 8, 4).fill(stripe);
+      // Cute red collar + tiny gold bell
+      g.roundRect(-36, -104, 72, 13, 6).fill(0xd94b4b).stroke({ color: ink, width: 2.2 });
+      g.circle(0, -86, 9).fill(bell).stroke({ color: ink, width: 2 });
+      g.circle(0, -84, 2.4).fill(0x5c3c11);
+      break;
+    }
+    case 'head': {
+      // Pointy cat ears
+      g.poly([-50, -78, -46, -132, -12, -98]).fill(orange).stroke({ color: ink, width: 3 });
+      g.poly([-42, -90, -40, -118, -22, -98]).fill(pink);
+      g.poly([50, -78, 46, -132, 12, -98]).fill(orange).stroke({ color: ink, width: 3 });
+      g.poly([42, -90, 40, -118, 22, -98]).fill(pink);
+      // Fluffy rounded cat head
+      g.roundRect(-56, -102, 112, 98, 44).fill(orange).stroke({ color: ink, width: 3.2 });
+      // Cream muzzle cheeks
+      g.ellipse(0, -28, 34, 22).fill(cream);
+      // Forehead tabby M stripes
+      g.roundRect(-4, -98, 8, 22, 4).fill(stripe);
+      g.roundRect(-20, -94, 7, 16, 3.5).fill(stripe);
+      g.roundRect(13, -94, 7, 16, 3.5).fill(stripe);
+      // Cute pink triangle nose
+      g.poly([-7, -34, 7, -34, 0, -26]).fill(pink).stroke({ color: ink, width: 1.6 });
+      // Adorable whiskers
+      g.moveTo(-34, -30).lineTo(-64, -36).moveTo(-34, -22).lineTo(-62, -20).stroke({ color: ink, width: 2.2, cap: 'round' });
+      g.moveTo(34, -30).lineTo(64, -36).moveTo(34, -22).lineTo(62, -20).stroke({ color: ink, width: 2.2, cap: 'round' });
+      break;
+    }
+    case 'leftUpperArm':
+    case 'rightUpperArm':
+    case 'leftThigh':
+    case 'rightThigh':
+      g.roundRect(-14, -10, 28, 72, 14).fill(orange).stroke({ color: ink, width: 2.8 });
+      g.roundRect(-13, 18, 12, 7, 3).fill(stripe);
+      break;
+    case 'leftForearm':
+    case 'rightForearm':
+    case 'leftShin':
+    case 'rightShin':
+      g.roundRect(-12, -8, 24, 58, 12).fill(orange).stroke({ color: ink, width: 2.6 });
+      g.roundRect(-12, 34, 24, 16, 8).fill(cream);
+      break;
+    case 'leftHand':
+    case 'rightHand':
+      g.circle(0, 12, 14).fill(cream).stroke({ color: ink, width: 2.6 });
+      g.circle(0, 14, 5).fill(pink);
+      break;
+    case 'leftFoot':
+    case 'rightFoot':
+      g.roundRect(-20, -2, 40, 22, 11).fill(cream).stroke({ color: ink, width: 2.6 });
+      break;
+  }
+}
+
+function applyCharacter25DVolume(
+  g: Graphics,
+  boneId: BoneId,
+  species: CharacterSpecies
+): void {
+  const shade = 0x0b0f18;
+  const shine = 0xfff8e6;
+
+  switch (boneId) {
+    case 'body': {
+      const rx = species === 'fish' || species === 'bird' ? 50 : species === 'cow' ? 48 : 40;
+      // Soft top-left key-light sheen
+      g.ellipse(-rx * 0.42, -62, rx * 0.34, 30).fill({ color: shine, alpha: 0.14 });
+      // Soft bottom-right core occlusion for plump 2.5D volume
+      g.roundRect(rx * 0.18, -86, rx * 0.72, 90, 22).fill({ color: shade, alpha: 0.11 });
+      g.ellipse(0, -2, rx * 0.85, 11).fill({ color: shade, alpha: 0.12 });
+      break;
+    }
+    case 'head': {
+      // Soft rounded cheek/forehead specular highlight
+      g.ellipse(-26, -74, 18, 12).fill({ color: shine, alpha: 0.18 });
+      g.ellipse(-34, -56, 7, 5).fill({ color: shine, alpha: 0.22 });
+      // Subtle lower-right jaw shading arc
+      g.arc(6, -42, 42, -0.35, 1.35).stroke({ color: shade, width: 10, alpha: 0.09, cap: 'round' });
+      break;
+    }
+    case 'leftUpperArm':
+    case 'rightUpperArm':
+    case 'leftThigh':
+    case 'rightThigh': {
+      g.roundRect(-8, 0, 8, 52, 4).fill({ color: shine, alpha: 0.12 });
+      g.roundRect(4, 2, 8, 58, 4).fill({ color: shade, alpha: 0.1 });
+      break;
+    }
+    case 'leftForearm':
+    case 'rightForearm':
+    case 'leftShin':
+    case 'rightShin': {
+      g.roundRect(-7, 2, 6, 42, 3).fill({ color: shine, alpha: 0.12 });
+      g.roundRect(4, 4, 6, 46, 3).fill({ color: shade, alpha: 0.1 });
+      break;
+    }
+    case 'leftFoot':
+    case 'rightFoot': {
+      g.ellipse(0, 14, 18, 4).fill({ color: shade, alpha: 0.14 });
+      g.ellipse(-6, 4, 10, 4).fill({ color: shine, alpha: 0.18 });
+      break;
+    }
+    case 'leftHand':
+    case 'rightHand': {
+      g.ellipse(-4, 8, 5, 4).fill({ color: shine, alpha: 0.18 });
+      break;
+    }
+  }
+}
+
 export function buildBuiltinPartGraphics(
   characterId: string,
   boneId: BoneId,
@@ -879,9 +1557,12 @@ export function buildBuiltinPartGraphics(
     drawBirdPart(g, boneId);
   } else if (meta.species === 'fish') {
     drawFishPart(g, boneId);
+  } else if (meta.species === 'cat') {
+    drawCatPart(g, boneId);
   } else {
     drawHumanPart(g, meta, boneId);
   }
+  applyCharacter25DVolume(g, boneId, meta.species);
   return g;
 }
 
@@ -929,11 +1610,12 @@ export function drawBuiltinFaceOverlay(
     }
   }
 
-  // Raka's cool glasses
-  if (meta.style === 'raka') {
-    g.circle(-19, -4, 15).stroke({ color: 0x1b2029, width: 2.6 });
-    g.circle(19, -4, 15).stroke({ color: 0x1b2029, width: 2.6 });
-    g.moveTo(-4, -4).lineTo(4, -4).stroke({ color: 0x1b2029, width: 2.6 });
+  // Glasses for Raka, Guru & Nenek
+  if (meta.style === 'raka' || meta.style === 'guru' || meta.style === 'nenek') {
+    const gc = meta.style === 'guru' ? 0x4b3526 : meta.style === 'nenek' ? 0x9c6e2c : 0x1b2029;
+    g.circle(-19, -4, 15).stroke({ color: gc, width: 2.6 });
+    g.circle(19, -4, 15).stroke({ color: gc, width: 2.6 });
+    g.moveTo(-4, -4).lineTo(4, -4).stroke({ color: gc, width: 2.6 });
   }
 
   // Eyebrows
@@ -942,7 +1624,7 @@ export function drawBuiltinFaceOverlay(
     const dx = Math.cos(tilt) * 11;
     const dy = Math.sin(tilt) * 11;
     const browColor =
-      meta.species === 'human' ? meta.hair : meta.species === 'cow' ? 0x2d2926 : 0x5c3614;
+      meta.species === 'human' ? meta.hair : meta.species === 'cow' ? 0x2d2926 : meta.species === 'cat' ? 0x8a450e : 0x5c3614;
     g.moveTo(cx - dx, y - dy)
       .lineTo(cx + dx, y + dy)
       .stroke({ color: browColor, width: meta.style === 'darma' ? 5 : 4.2, cap: 'round' });

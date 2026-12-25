@@ -38,9 +38,10 @@ export const TTS_VOICES: ReadonlyArray<{ id: TtsVoiceId; label: string }> = [
 
 export function getDefaultTtsVoice(characterId: string, characterName: string): TtsVoiceId {
   const key = `${characterId} ${characterName}`.toLowerCase();
-  if (/sapi|moli|darma/.test(key)) return 'Charon';
-  if (/raka/.test(key)) return 'Fenrir';
-  if (/burung|pipit|ikan|koki|sari|dewi|sunny/.test(key)) return 'Kore';
+  if (/sapi|moli|darma|hakim/.test(key)) return 'Charon';
+  if (/polisi|tentara|pemadam|satpam|raka/.test(key)) return 'Fenrir';
+  if (/ikan|burung|pipit|sari|dewi|sunny|perawat|nenek|kucing/.test(key)) return 'Kore';
+  if (/anak|sd|dokter|guru/.test(key)) return 'Zephyr';
   return 'Puck';
 }
 
