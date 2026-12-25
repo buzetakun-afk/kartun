@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { MessageSquare, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import {
   BoneId,
@@ -26,9 +26,10 @@ interface ControlsPanelProps {
   movementSpeed: number;
   speechText: string;
   showSpeechBubble: boolean;
-  onTransformChange: (transform: RootTransform, commit: boolean) => void;
+  onTransformChange: (transform: RootTransform, commit: boolean, skipHistory?: boolean) => void;
   onResetTransform: () => void;
-  onPoseChange: (pose: PoseMap, changedBone: BoneId, commit: boolean) => void;
+  onPoseChange: (pose: PoseMap, changedBone: BoneId, commit: boolean, skipHistory?: boolean) => void;
+  onInteractionStart?: () => void;
   onSelectBone: (boneId: BoneId) => void;
   onResetPose: () => void;
   onExpressionChange: (expr: ExpressionId) => void;
@@ -42,6 +43,8 @@ interface ControlsPanelProps {
   storySteps: StoryStep[];
   storyStepIndex: number;
   isStoryPlaying: boolean;
+  storySpeed: number;
+  onStorySpeedChange: (speed: number) => void;
   onStoryRawTextChange: (text: string) => void;
   onStoryStepsChange: (steps: StoryStep[]) => void;
   onStoryPlayToggle: () => void;
@@ -84,6 +87,7 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
   onTransformChange,
   onResetTransform,
   onPoseChange,
+  onInteractionStart,
   onSelectBone,
   onResetPose,
   onExpressionChange,
@@ -97,6 +101,8 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
   storySteps,
   storyStepIndex,
   isStoryPlaying,
+  storySpeed,
+  onStorySpeedChange,
   onStoryRawTextChange,
   onStoryStepsChange,
   onStoryPlayToggle,
@@ -109,12 +115,18 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
 }) => {
   const [tab, setTab] = useState<'dalang' | 'naskah' | 'detail'>('dalang');
   const isFlatPng = character.sourceType === 'flat-png';
+  const latestTransformRef = useRef(transform);
+  latestTransformRef.current = transform;
+  const latestPoseRef = useRef(pose);
+  latestPoseRef.current = pose;
 
-  const updateBone = (boneId: BoneId, rawDeg: number, commit: boolean) => {
+  const updateBone = (boneId: BoneId, rawDeg: number, commit: boolean, skipHistory = false) => {
     const clamped = Number(
       clampBoneAngle(character.rig.bones, boneId, rawDeg).toFixed(1)
     );
-    onPoseChange({ ...pose, [boneId]: clamped }, boneId, commit);
+    const nextPose = { ...latestPoseRef.current, [boneId]: clamped };
+    latestPoseRef.current = nextPose;
+    onPoseChange(nextPose, boneId, commit, skipHistory);
   };
 
   return (
@@ -167,6 +179,8 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
             steps={storySteps}
             currentStepIndex={storyStepIndex}
             isStoryPlaying={isStoryPlaying}
+            storySpeed={storySpeed}
+            onStorySpeedChange={onStorySpeedChange}
             voiceEnabled={voiceEnabled}
             onToggleVoice={onToggleVoice}
             onRawTextChange={onStoryRawTextChange}
@@ -392,13 +406,21 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
                   max={2.4}
                   step={0.01}
                   value={transform.scale}
-                  onChange={(e) =>
-                    onTransformChange(
-                      { ...transform, scale: Number(e.target.value) },
-                      false
-                    )
-                  }
-                  onPointerUp={() => onTransformChange(transform, true)}
+                  onPointerDown={() => onInteractionStart?.()}
+                  onKeyDown={(e) => {
+                    if (
+                      !e.repeat &&
+                      (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')
+                    ) {
+                      onInteractionStart?.();
+                    }
+                  }}
+                  onChange={(e) => {
+                    const next = { ...latestTransformRef.current, scale: Number(e.target.value) };
+                    latestTransformRef.current = next;
+                    onTransformChange(next, false, true);
+                  }}
+                  onPointerUp={() => onTransformChange(latestTransformRef.current, true, true)}
                   className="w-full studio-slider"
                 />
               </div>
@@ -490,8 +512,19 @@ export const ControlsPanel: React.FC<ControlsPanelProps> = ({
                         max={bone.maxDeg}
                         step={1}
                         value={value}
-                        onChange={(e) => updateBone(item.id, Number(e.target.value), false)}
-                        onPointerUp={() => updateBone(item.id, value, true)}
+                        onPointerDown={() => onInteractionStart?.()}
+                        onKeyDown={(e) => {
+                          if (
+                            !e.repeat &&
+                            (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')
+                          ) {
+                            onInteractionStart?.();
+                          }
+                        }}
+                        onChange={(e) => updateBone(item.id, Number(e.target.value), false, true)}
+                        onPointerUp={() =>
+                          updateBone(item.id, latestPoseRef.current[item.id] ?? 0, true, true)
+                        }
                         className="w-full studio-slider"
                       />
                     </div>

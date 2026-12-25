@@ -76,39 +76,10 @@ export function solveTwoBoneArmIK(
   };
 }
 
-export interface BackgroundPresetMeta {
-  id: 'kelir' | 'sky' | 'room' | 'night' | 'studio';
-  label: string;
-  preview: string;
-}
-
-export const BACKGROUND_PRESETS: BackgroundPresetMeta[] = [
-  {
-    id: 'kelir',
-    label: 'Kelir Wayang',
-    preview: 'linear-gradient(180deg, #F6E3B4 0%, #D9B46A 75%, #4A321F 75%, #2D1D11 100%)',
-  },
-  {
-    id: 'sky',
-    label: 'Langit Siang',
-    preview: 'linear-gradient(180deg, #5AA9E6 0%, #B8E2FC 68%, #6AA84F 68%, #4F8537 100%)',
-  },
-  {
-    id: 'room',
-    label: 'Ruangan',
-    preview: 'linear-gradient(180deg, #DDD3C2 0%, #C7B9A3 72%, #7D5538 72%, #5B3C26 100%)',
-  },
-  {
-    id: 'night',
-    label: 'Malam',
-    preview: 'linear-gradient(180deg, #161E3A 0%, #2B3969 68%, #1C2738 68%, #121822 100%)',
-  },
-  {
-    id: 'studio',
-    label: 'Studio Gelap',
-    preview: 'linear-gradient(180deg, #1C2029 0%, #121418 100%)',
-  },
-];
+export {
+  BACKGROUND_PRESETS,
+  type BackgroundPresetMeta,
+} from './backgrounds';
 
 export function isArmBone(id: BoneId): boolean {
   return (

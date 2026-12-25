@@ -43,6 +43,15 @@ import {
 } from './characterCatalog';
 import { evaluateTimeline } from './timeline';
 import { solveTwoBoneArmIK } from './wayangIK';
+import {
+  BACKGROUND_BASE_COLORS,
+  drawBackgroundScene,
+  isLightBackground,
+} from './backgrounds';
+import {
+  buildBuiltinPropContainer,
+  getBuiltinPropMeta,
+} from './propsCatalog';
 
 export interface StageStateInput {
   character: CharacterAsset;
@@ -70,16 +79,18 @@ export interface StageStateInput {
   isRecording?: boolean;
   playheadTime: number;
   timeline: TimelineClip;
+  activeSubtitle?: string;
 }
 
 export interface StageCallbacks {
-  onTransformChange: (transform: RootTransform, commit: boolean) => void;
-  onPoseChange: (pose: PoseMap, changedBone: BoneId, commit: boolean) => void;
+  onTransformChange: (transform: RootTransform, commit: boolean, skipHistory?: boolean) => void;
+  onPoseChange: (pose: PoseMap, changedBone: BoneId, commit: boolean, skipHistory?: boolean) => void;
   onSelectBone: (boneId: BoneId | null) => void;
   onSelectCharacter: (selected: boolean) => void;
   onSelectActor: (instanceId: string) => void;
   onSelectProp: (propId: string | null) => void;
-  onMoveProp: (propId: string, x: number, y: number, commit: boolean) => void;
+  onMoveProp: (propId: string, x: number, y: number, commit: boolean, skipHistory?: boolean) => void;
+  onInteractionStart?: () => void;
   onZoomChange: (zoom: number) => void;
   onTimeTick: (nextTime: number, wrapped: boolean) => void;
 }
@@ -122,6 +133,20 @@ const DEFAULT_WORLD_BONE: WorldBoneTransform = { x: 0, y: 0, rotation: 0 };
 function createTextureFromImg(img: HTMLImageElement): Texture {
   const source = new ImageSource({ resource: img });
   return new Texture({ source });
+}
+
+function hashDataUrl(value?: string): string {
+  if (!value) return '0';
+  const len = value.length;
+  let hash = 0x811c9dc5 ^ len;
+  const step = Math.max(1, Math.floor(len / 96));
+  for (let i = 0; i < len; i += step) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  hash ^= value.charCodeAt(len - 1);
+  hash = Math.imul(hash, 0x01000193);
+  return `${len}:${(hash >>> 0).toString(36)}`;
 }
 
 function solveForwardKinematics(
@@ -224,6 +249,9 @@ export class PixiPuppetStage {
   private speechBubbleLayer = new Container();
   private speechBubbleBg = new Graphics();
   private speechBubbleText: Text | null = null;
+  private subtitleLayer = new Container();
+  private subtitleBg = new Graphics();
+  private subtitleText: Text | null = null;
 
   // Prop caches & async race guards
   private propContainers = new Map<
@@ -451,6 +479,26 @@ export class PixiPuppetStage {
     this.app.stage.addChild(this.gridGraphics);
     this.app.stage.addChild(this.cameraContainer);
 
+    // Subtitle overlay lives above cameraContainer and remains visible during video export
+    this.subtitleLayer.addChild(this.subtitleBg);
+    this.subtitleText = new Text({
+      text: '',
+      style: new TextStyle({
+        fontFamily: 'DM Sans, system-ui, sans-serif',
+        fontSize: 22,
+        fontWeight: '600',
+        fill: 0xffffff,
+        align: 'center',
+        wordWrap: true,
+        wordWrapWidth: 760,
+        lineHeight: 28,
+      }),
+    });
+    this.subtitleText.anchor.set(0.5);
+    this.subtitleLayer.addChild(this.subtitleText);
+    this.subtitleLayer.visible = false;
+    this.app.stage.addChild(this.subtitleLayer);
+
     this.buildHandleNodes();
     await this.rebuildBackground().catch(() => {});
     await this.rebuildCharacterVisuals(true).catch(() => {});
@@ -526,7 +574,9 @@ export class PixiPuppetStage {
       this.lastObservedCharX = next.transform.x;
       this.lastObservedCharY = next.transform.y;
       this.autoWalkEnergy = 0;
-      this.timelinePreviewActive = false;
+      if (!next.isPlaying) {
+        this.timelinePreviewActive = false;
+      }
     }
     if (this.initialized && !this.destroyed) {
       if (this.getCharacterRenderKey(next.character) !== prevKey) {
@@ -613,7 +663,7 @@ export class PixiPuppetStage {
   }
 
   private getBgKey(bg: SceneBackground): string {
-    return `${bg.preset}|${bg.customImageDataUrl ? bg.customImageDataUrl.length : 0}`;
+    return `${bg.preset}|${hashDataUrl(bg.customImageDataUrl)}`;
   }
 
   private disposeLoadedTextures(): void {
@@ -675,16 +725,7 @@ export class PixiPuppetStage {
       }
     }
 
-    // Match renderer fill color to the active preset so zooming far out never reveals black bars
-    const bgBaseColors: Record<string, number> = {
-      kelir: 0xecd59e,
-      sky: 0x88c9f2,
-      room: 0xd9cfbe,
-      night: 0x161f3b,
-      studio: 0x121418,
-      custom: 0x121418,
-    };
-    this.app.renderer.background.color = bgBaseColors[bg.preset] ?? 0x121418;
+    this.app.renderer.background.color = BACKGROUND_BASE_COLORS[bg.preset] ?? 0x121418;
 
     if (bg.preset === 'custom' && bg.customImageDataUrl) {
       try {
@@ -719,81 +760,7 @@ export class PixiPuppetStage {
 
     this.bgSprite = null;
 
-    // Seamless wide world bounds anchored at the characters' ground line (y = 192)
-    // so background, ground, and puppets ALL zoom together without any rigid border frame.
-    const left = -4200;
-    const width = 8400;
-    const top = -3000;
-    const skyHeight = 3192;
-    const floorY = 192;
-    const floorHeight = 2800;
-
-    if (bg.preset === 'kelir') {
-      // Open warm Indonesian Kelir Wayang screen + seamless ground beam (no side frame pillars)
-      this.bgGraphics.rect(left, top, width, skyHeight + floorHeight).fill(0xecd59e);
-      this.bgGraphics.circle(0, -60, 560).fill({ color: 0xfdf2cf, alpha: 0.65 });
-      this.bgGraphics.circle(0, -60, 320).fill({ color: 0xffffff, alpha: 0.36 });
-      this.bgGraphics.rect(left, floorY - 8, width, floorHeight).fill(0x4b311e);
-      this.bgGraphics.rect(left, floorY - 8, width, 10).fill(0x6e472b);
-      this.bgGraphics.rect(left, floorY + 26, width, floorHeight).fill(0x362114);
-    } else if (bg.preset === 'sky') {
-      this.bgGraphics.rect(left, top, width, skyHeight + floorHeight).fill(0x88c9f2);
-      this.bgGraphics.rect(left, -180, width, 380).fill(0xc4e8fd);
-      this.bgGraphics.circle(340, -240, 52).fill({ color: 0xfff3b0, alpha: 0.92 });
-      const drawCloud = (cx: number, cy: number, s: number) => {
-        this.bgGraphics.circle(cx, cy, 30 * s).fill({ color: 0xffffff, alpha: 0.9 });
-        this.bgGraphics.circle(cx - 28 * s, cy + 8 * s, 22 * s).fill({ color: 0xffffff, alpha: 0.9 });
-        this.bgGraphics.circle(cx + 30 * s, cy + 6 * s, 24 * s).fill({ color: 0xffffff, alpha: 0.9 });
-      };
-      drawCloud(-360, -220, 1.15);
-      drawCloud(120, -270, 0.9);
-      drawCloud(620, -200, 1.05);
-      drawCloud(-780, -250, 0.95);
-      this.bgGraphics.ellipse(-420, floorY + 6, 620, 120).fill(0x6eb056);
-      this.bgGraphics.ellipse(380, floorY + 12, 720, 138).fill(0x5fa148);
-      this.bgGraphics.ellipse(-1100, floorY + 16, 680, 110).fill(0x5fa148);
-      this.bgGraphics.ellipse(1150, floorY + 14, 700, 118).fill(0x6eb056);
-      this.bgGraphics.rect(left, floorY - 6, width, floorHeight).fill(0x4c8a38);
-    } else if (bg.preset === 'room') {
-      this.bgGraphics.rect(left, top, width, skyHeight).fill(0xd9cfbe);
-      const winX = -320;
-      const winY = -280;
-      this.bgGraphics
-        .roundRect(winX, winY, 170, 190, 6)
-        .fill(0xaedbf7)
-        .stroke({ color: 0xf7f2e8, width: 10 });
-      this.bgGraphics
-        .moveTo(winX + 85, winY)
-        .lineTo(winX + 85, winY + 190)
-        .moveTo(winX, winY + 95)
-        .lineTo(winX + 170, winY + 95)
-        .stroke({ color: 0xf7f2e8, width: 6 });
-      this.bgGraphics.rect(left, floorY - 22, width, 18).fill(0xefe8dc);
-      this.bgGraphics.rect(left, floorY - 4, width, floorHeight).fill(0x8a5e3c);
-      for (let fy = floorY + 26; fy < floorY + 520; fy += 34) {
-        this.bgGraphics
-          .moveTo(left, fy)
-          .lineTo(left + width, fy)
-          .stroke({ color: 0x6e472c, width: 2 });
-      }
-    } else if (bg.preset === 'night') {
-      this.bgGraphics.rect(left, top, width, skyHeight + floorHeight).fill(0x161f3b);
-      this.bgGraphics.circle(0, -40, 620).fill({ color: 0x263561, alpha: 0.55 });
-      for (let i = 0; i < 64; i++) {
-        const sx = -1200 + ((i * 211 + 41) % 2400);
-        const sy = -700 + ((i * 97 + 17) % 720);
-        const sr = i % 3 === 0 ? 2.6 : 1.6;
-        this.bgGraphics.circle(sx, sy, sr).fill({ color: 0xfcf6dc, alpha: 0.8 });
-      }
-      this.bgGraphics.circle(320, -240, 38).fill(0xfae8a2);
-      this.bgGraphics.circle(332, -248, 33).fill(0x1a2444);
-      this.bgGraphics.ellipse(-380, floorY + 8, 660, 115).fill(0x1c2840);
-      this.bgGraphics.ellipse(420, floorY + 14, 720, 128).fill(0x141d30);
-      this.bgGraphics.rect(left, floorY - 4, width, floorHeight).fill(0x111827);
-    } else {
-      this.bgGraphics.rect(left, top, width, skyHeight + floorHeight).fill(0x121418);
-      this.bgGraphics.circle(0, -60, 520).fill({ color: 0x1d222c, alpha: 0.55 });
-    }
+    drawBackgroundScene(this.bgGraphics, bg.preset);
   }
 
   private drawGridOverlay(): void {
@@ -809,7 +776,7 @@ export class PixiPuppetStage {
       this.gridGraphics.moveTo(0, y).lineTo(w, y);
     }
     this.gridGraphics.stroke({
-      color: this.state.background.preset === 'kelir' || this.state.background.preset === 'sky' || this.state.background.preset === 'room'
+      color: isLightBackground(this.state.background.preset)
         ? 0x000000
         : 0xffffff,
       width: 1,
@@ -1157,7 +1124,7 @@ export class PixiPuppetStage {
 
     for (const prop of props) {
       const targetLayer = prop.layer === 'back' ? this.propsBackLayer : this.propsFrontLayer;
-      const key = `${prop.kind}|${prop.text ?? ''}|${prop.imageDataUrl?.length ?? 0}`;
+      const key = `${prop.kind}|${prop.builtinId ?? ''}|${prop.text ?? ''}|${hashDataUrl(prop.imageDataUrl)}`;
       let entry = this.propContainers.get(prop.id);
 
       if (!entry || entry.key !== key) {
@@ -1165,7 +1132,9 @@ export class PixiPuppetStage {
         const border = new Graphics();
         let newTex: Texture | null = null;
 
-        if (prop.kind === 'image' && prop.imageDataUrl) {
+        if (prop.kind === 'builtin' && prop.builtinId) {
+          c.addChild(buildBuiltinPropContainer(prop.builtinId, prop.text));
+        } else if (prop.kind === 'image' && prop.imageDataUrl) {
           try {
             const img = await this.loadImg(prop.imageDataUrl);
             if (this.destroyed || version !== this.syncPropsVersion) return;
@@ -1390,6 +1359,9 @@ export class PixiPuppetStage {
 
   private findJointAtPoint(localX: number, localY: number): BoneId | null {
     if (this.state.character.sourceType === 'flat-png' || !this.worldBones) return null;
+    if (this.state.cameraView === 'side' && Boolean(this.state.character.sideImageDataUrl)) {
+      return null;
+    }
     const f = this.smoothedFacing * this.smoothedSideCompression;
     const hitRadius = Math.max(14, 18 / (this.viewZoom * Math.max(0.5, this.state.transform.scale)));
     let bestId: BoneId | null = null;
@@ -1419,9 +1391,15 @@ export class PixiPuppetStage {
       if (!Number.isFinite(b.x) || !Number.isFinite(b.width) || b.width <= 0 || b.height <= 0) {
         continue;
       }
-      const dx = (wx - p.x) / Math.max(0.2, p.scale);
-      const dy = (wy - p.y) / Math.max(0.2, p.scale);
-      if (dx >= b.x - 10 && dx <= b.x + b.width + 10 && dy >= b.y - 10 && dy <= b.y + b.height + 10) {
+      const rot = -degToRad(Number.isFinite(p.rotation) ? p.rotation : 0);
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
+      const relX = wx - p.x;
+      const relY = wy - p.y;
+      const invS = 1 / Math.max(0.05, Number.isFinite(p.scale) ? p.scale : 1);
+      const lx = (relX * cos - relY * sin) * invS * (p.flipX ? -1 : 1);
+      const ly = (relX * sin + relY * cos) * invS;
+      if (lx >= b.x - 10 && lx <= b.x + b.width + 10 && ly >= b.y - 10 && ly <= b.y + b.height + 10) {
         return p;
       }
     }
@@ -1455,6 +1433,7 @@ export class PixiPuppetStage {
       const hitW = this.findWayangHandleAt(local.x, local.y);
       if (hitW) {
         this.timelinePreviewActive = false;
+        this.callbacks.onInteractionStart?.();
         this.callbacks.onSelectProp(null);
         this.callbacks.onSelectCharacter(true);
         if (hitW === 'body') {
@@ -1482,6 +1461,7 @@ export class PixiPuppetStage {
       const hitJoint = this.findJointAtPoint(local.x, local.y);
       if (hitJoint && this.worldBones) {
         this.timelinePreviewActive = false;
+        this.callbacks.onInteractionStart?.();
         this.callbacks.onSelectProp(null);
         this.dragMode = 'rotate-bone';
         this.dragBoneId = hitJoint;
@@ -1501,6 +1481,7 @@ export class PixiPuppetStage {
     // 2. Check dragging front props
     const maybeProp = this.findPropAtWorld(world.x, world.y);
     if (maybeProp && maybeProp.layer === 'front') {
+      this.callbacks.onInteractionStart?.();
       this.dragMode = 'move-prop';
       this.dragPropId = maybeProp.id;
       this.dragStartPropPos = { x: maybeProp.x, y: maybeProp.y };
@@ -1512,6 +1493,7 @@ export class PixiPuppetStage {
     // 3. Check dragging active character body directly
     if (this.isInsideCharacterBounds(local.x, local.y)) {
       this.timelinePreviewActive = false;
+      this.callbacks.onInteractionStart?.();
       this.callbacks.onSelectProp(null);
       this.dragMode = 'move-char';
       this.dragStartTransform = { ...this.state.transform };
@@ -1524,6 +1506,7 @@ export class PixiPuppetStage {
     const clickedOther = this.findExtraActorAtWorld(world.x, world.y);
     if (clickedOther) {
       this.timelinePreviewActive = false;
+      this.callbacks.onInteractionStart?.();
       this.callbacks.onSelectProp(null);
       this.callbacks.onSelectActor(clickedOther.instanceId);
       this.dragMode = 'move-char';
@@ -1536,6 +1519,7 @@ export class PixiPuppetStage {
     // 4. Check dragging back props
     const hitProp = this.findPropAtWorld(world.x, world.y);
     if (hitProp) {
+      this.callbacks.onInteractionStart?.();
       this.dragMode = 'move-prop';
       this.dragPropId = hitProp.id;
       this.dragStartPropPos = { x: hitProp.x, y: hitProp.y };
@@ -1716,17 +1700,17 @@ export class PixiPuppetStage {
 
   private handlePointerUp = (): void => {
     if (this.dragMode === 'move-char') {
-      this.callbacks.onTransformChange({ ...this.state.transform }, true);
+      this.callbacks.onTransformChange({ ...this.state.transform }, true, true);
     } else if (this.dragMode === 'wayang-head') {
-      this.callbacks.onPoseChange({ ...this.state.pose }, 'head', true);
+      this.callbacks.onPoseChange({ ...this.state.pose }, 'head', true, true);
     } else if (this.dragMode === 'wayang-hand') {
       const id = this.dragWayangSide === 'left' ? 'leftUpperArm' : 'rightUpperArm';
-      this.callbacks.onPoseChange({ ...this.state.pose }, id, true);
+      this.callbacks.onPoseChange({ ...this.state.pose }, id, true, true);
     } else if (this.dragMode === 'rotate-bone' && this.dragBoneId) {
-      this.callbacks.onPoseChange({ ...this.state.pose }, this.dragBoneId, true);
+      this.callbacks.onPoseChange({ ...this.state.pose }, this.dragBoneId, true, true);
     } else if (this.dragMode === 'move-prop' && this.dragPropId) {
       const p = this.state.props.find((item) => item.id === this.dragPropId);
-      if (p) this.callbacks.onMoveProp(p.id, p.x, p.y, true);
+      if (p) this.callbacks.onMoveProp(p.id, p.x, p.y, true, true);
     }
     this.dragMode = 'none';
     this.dragBoneId = null;
@@ -1839,7 +1823,12 @@ export class PixiPuppetStage {
       this.dragMode === 'none' &&
       (this.state.isPlaying || this.timelinePreviewActive)
     ) {
-      const sampled = evaluateTimeline(this.state.timeline, this.state.playheadTime);
+      const sampled = evaluateTimeline(
+        this.state.timeline,
+        this.state.playheadTime,
+        this.state.activeActorId,
+        true
+      );
       if (sampled.root) baseTransform = sampled.root;
       if (Object.keys(sampled.pose).length > 0) {
         targetPose = { ...targetPose, ...sampled.pose };
@@ -2056,34 +2045,179 @@ export class PixiPuppetStage {
     // Update all secondary (non-active) actors on the same stage
     this.updateExtraActors(dt);
 
+    // Follow attached vehicles, seats, and handheld props smoothly every frame
+    this.updateAttachedProps(charPosX, charPosY, baseTransform.scale, wbMap);
+
     // Draw controls overlay (Wayang rods & 4 big handles OR 14 detail bones)
     this.drawOverlayControls(wbMap);
+
+    // Update subtitle overlay (live & exported video)
+    this.updateSubtitleOverlay();
   };
+
+  private updateAttachedProps(
+    activeX: number,
+    activeY: number,
+    activeScale: number,
+    activeWb: Record<BoneId, WorldBoneTransform>
+  ): void {
+    const floorY = 192;
+    for (const prop of this.state.props) {
+      if (!prop.attachedToActorId || !prop.attachMode) continue;
+      const entry = this.propContainers.get(prop.id);
+      if (!entry) continue;
+
+      let ax = 0;
+      let ay = 0;
+      let aScale = 1;
+      let aFacing = 1;
+      let wb: Record<BoneId, WorldBoneTransform> | null = null;
+      let isMoving = false;
+
+      if (prop.attachedToActorId === this.state.activeActorId) {
+        ax = activeX;
+        ay = activeY;
+        aScale = activeScale;
+        aFacing = this.smoothedFacing >= 0 ? 1 : -1;
+        wb = activeWb;
+        isMoving = this.autoWalkEnergy > 0.08;
+      } else {
+        const extra = this.extraActorVisuals.get(prop.attachedToActorId);
+        if (!extra) continue;
+        ax = extra.root.position.x;
+        ay = extra.root.position.y;
+        aScale = Math.max(0.2, extra.root.scale.y);
+        aFacing = extra.smoothedFacing >= 0 ? 1 : -1;
+        wb = extra.worldBones;
+        isMoving = extra.autoWalkEnergy > 0.08;
+      }
+
+      const meta = getBuiltinPropMeta(prop.builtinId);
+      const safeScale = Number.isFinite(prop.scale) && prop.scale > 0.05 ? prop.scale : 1;
+      const signX = aFacing * (prop.flipX ? -1 : 1);
+
+      if (prop.attachMode === 'ride' || prop.attachMode === 'sit') {
+        const seatX = meta?.seatOffset?.x ?? 0;
+        const groundOff = meta?.groundOffsetY ?? 40;
+        const bounce =
+          prop.attachMode === 'ride' && isMoving ? Math.sin(this.elapsedTime * 34) * 1.8 : 0;
+        entry.container.position.set(
+          ax - seatX * safeScale * aFacing,
+          floorY - groundOff * safeScale + bounce
+        );
+        entry.container.scale.set(safeScale * signX, safeScale);
+        entry.container.rotation = degToRad(Number.isFinite(prop.rotation) ? prop.rotation : 0);
+      } else if (prop.attachMode === 'hold' && wb) {
+        const hand = wb.rightHand ?? wb.leftHand ?? DEFAULT_WORLD_BONE;
+        const hx = ax + hand.x * aScale * aFacing;
+        const hy = ay + hand.y * aScale;
+        const offX = meta?.holdOffset?.x ?? 4;
+        const offY = meta?.holdOffset?.y ?? -8;
+        const baseRot = degToRad(meta?.holdOffset?.rotDeg ?? 0);
+        entry.container.position.set(hx + offX * aScale * aFacing, hy + offY * aScale);
+        entry.container.scale.set(safeScale * signX, safeScale);
+        entry.container.rotation =
+          (hand.rotation * 0.6 + baseRot + degToRad(prop.rotation || 0)) * aFacing;
+      }
+
+      // Keep banner/spanduk text readable left-to-right even when character faces left
+      const flipText = entry.container.scale.x < 0 ? -1 : 1;
+      for (const child of entry.container.children) {
+        if (child instanceof Container) {
+          for (const nested of child.children) {
+            if (nested.label === 'prop-text') {
+              nested.scale.x = flipText;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private updateSubtitleOverlay(): void {
+    const text = this.state.activeSubtitle?.trim();
+    if (!text || !this.subtitleText) {
+      this.subtitleLayer.visible = false;
+      return;
+    }
+    const scale = this.baseScale;
+    const isPortrait = this.viewportH > this.viewportW;
+    const maxWrap = Math.max(280, this.designW - (isPortrait ? 56 : 140));
+    this.subtitleText.style.wordWrapWidth = maxWrap;
+    this.subtitleText.style.fontSize = isPortrait ? 20 : 22;
+    this.subtitleText.style.lineHeight = isPortrait ? 26 : 28;
+    this.subtitleText.text = text;
+
+    const padX = 18;
+    const padY = 9;
+    const tw = Math.max(40, this.subtitleText.width);
+    const th = Math.max(24, this.subtitleText.height);
+    this.subtitleBg.clear();
+    this.subtitleBg
+      .roundRect(-tw / 2 - padX, -th / 2 - padY, tw + padX * 2, th + padY * 2, 10)
+      .fill({ color: 0x0b0e14, alpha: 0.78 })
+      .stroke({ color: 0xffffff, width: 1, alpha: 0.14 });
+
+    const bottomMargin = (isPortrait ? 72 : 34) * scale;
+    const boxHalfH = (th / 2 + padY) * scale;
+    this.subtitleLayer.scale.set(scale);
+    this.subtitleLayer.position.set(
+      this.viewportW * 0.5,
+      Math.max(boxHalfH + 12, this.viewportH - bottomMargin - boxHalfH)
+    );
+    this.subtitleLayer.visible = true;
+  }
 
   private updateExtraActors(dt: number): void {
     const actors = this.state.extraActors ?? [];
     if (actors.length === 0) return;
     const charById = new Map(this.state.characters.map((c) => [c.id, c]));
+    const useTimeline =
+      !this.state.isRecording &&
+      this.state.timeline.keyframes.length > 0 &&
+      (this.state.isPlaying || this.timelinePreviewActive);
     for (const actor of actors) {
       const entry = this.extraActorVisuals.get(actor.instanceId);
       const char = charById.get(actor.characterId);
       if (!entry || !char) continue;
 
-      entry.smoothedFacing = dampValue(entry.smoothedFacing, actor.facing, 12, dt);
+      let actorTransform = actor.transform;
+      let actorPose = actor.pose;
+      let actorExpression = actor.expression;
+      let actorMovement = actor.movement;
+      let actorFacing = actor.facing;
 
-      const moveDx = actor.transform.x - entry.lastObservedX;
-      entry.lastObservedX = actor.transform.x;
+      if (useTimeline) {
+        const sampled = evaluateTimeline(
+          this.state.timeline,
+          this.state.playheadTime,
+          actor.instanceId,
+          false
+        );
+        if (sampled.root) actorTransform = sampled.root;
+        if (Object.keys(sampled.pose).length > 0) {
+          actorPose = { ...actorPose, ...sampled.pose };
+        }
+        if (sampled.expression) actorExpression = sampled.expression;
+        if (sampled.movement) actorMovement = sampled.movement;
+        if (sampled.facing) actorFacing = sampled.facing;
+      }
+
+      entry.smoothedFacing = dampValue(entry.smoothedFacing, actorFacing, 12, dt);
+
+      const moveDx = actorTransform.x - entry.lastObservedX;
+      entry.lastObservedX = actorTransform.x;
       if (Math.abs(moveDx) > 0.25 && Math.abs(moveDx) < 120) {
         entry.autoWalkPhase += moveDx * 0.085;
         entry.autoWalkEnergy = Math.min(1, entry.autoWalkEnergy + Math.abs(moveDx) * 0.09);
       }
       entry.autoWalkEnergy = dampValue(entry.autoWalkEnergy, 0, 5.5, dt);
 
-      if (actor.movement !== 'stop') {
+      if (actorMovement !== 'stop') {
         entry.motionPhase += dt * actor.movementSpeed;
       }
-      const motion = evaluateMovement(actor.movement, entry.motionPhase);
-      const targetPose = combinePoses(actor.pose, motion.poseOffset);
+      const motion = evaluateMovement(actorMovement, entry.motionPhase);
+      const targetPose = combinePoses(actorPose, motion.poseOffset);
       if (entry.autoWalkEnergy > 0.04) {
         const sw = Math.sin(entry.autoWalkPhase) * entry.autoWalkEnergy;
         targetPose.leftThigh += sw * 28;
@@ -2091,20 +2225,20 @@ export class PixiPuppetStage {
       }
       entry.smoothedPose = dampPose(entry.smoothedPose, targetPose, 12, dt);
 
-      const ax = actor.transform.x + motion.rootOffsetX;
-      const ay = actor.transform.y + motion.rootOffsetY;
+      const ax = actorTransform.x + motion.rootOffsetX;
+      const ay = actorTransform.y + motion.rootOffsetY;
       entry.root.position.set(ax, ay);
-      entry.root.rotation = degToRad(actor.transform.rotation + motion.rootTiltDeg);
+      entry.root.rotation = degToRad(actorTransform.rotation + motion.rootTiltDeg);
       entry.root.scale.set(
-        actor.transform.scale * motion.squashX,
-        actor.transform.scale * motion.squashY
+        actorTransform.scale * motion.squashX,
+        actorTransform.scale * motion.squashY
       );
       entry.visualFlip.scale.set(entry.smoothedFacing, 1);
 
       const sScale = Math.max(0.45, 1 - Math.abs(Math.min(0, ay - 24)) / 240);
       entry.shadow.clear();
       entry.shadow
-        .ellipse(ax, 192, 64 * actor.transform.scale * sScale, 11 * actor.transform.scale * sScale)
+        .ellipse(ax, 192, 64 * actorTransform.scale * sScale, 11 * actorTransform.scale * sScale)
         .fill({ color: 0x000000, alpha: 0.24 * sScale });
 
       const wbMap = solveForwardKinematics(char.rig.bones, entry.smoothedPose);
@@ -2121,7 +2255,7 @@ export class PixiPuppetStage {
         if (char.sourceType === 'starter-vector-rig' || char.rig.faceOverlay.enabled) {
           drawBuiltinFaceOverlay(
             entry.faceOverlayGraphics,
-            actor.expression,
+            actorExpression,
             this.elapsedTime,
             char.id,
             char.rig.id,

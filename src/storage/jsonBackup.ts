@@ -1,5 +1,5 @@
 import { CharacterAsset, JsonBackupPayload, StudioProject } from '../types/puppet';
-import { STARTER_CHARACTER_ID, createStarterCharacter } from '../engine/skeleton';
+import { createBuiltinCharacters } from '../engine/characterCatalog';
 import { sanitizeCharacter } from './indexedDb';
 
 export function exportProjectToJson(
@@ -58,9 +58,10 @@ export function importProjectFromJsonFile(
         const valid = parsed.characters
           .map(sanitizeCharacter)
           .filter((c): c is CharacterAsset => c !== null);
-        const characters = valid.some((c) => c.id === STARTER_CHARACTER_ID)
-          ? valid
-          : [createStarterCharacter(), ...valid];
+        const builtins = createBuiltinCharacters();
+        const existingIds = new Set(valid.map((c) => c.id));
+        const missingBuiltins = builtins.filter((b) => !existingIds.has(b.id));
+        const characters = [...valid, ...missingBuiltins];
 
         resolve({
           project: {

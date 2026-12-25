@@ -80,7 +80,9 @@ function getBonesForTrack(trackId: TrackGroupId): BoneId[] {
 
 export function evaluateTimeline(
   clip: TimelineClip,
-  time: number
+  time: number,
+  actorId?: string,
+  allowLegacyUntagged = true
 ): SampledTimelineState {
   const pose: Partial<PoseMap> = {};
   let root: RootTransform | undefined;
@@ -95,7 +97,12 @@ export function evaluateTimeline(
 
   for (const track of TRACK_GROUPS) {
     const kfs = clip.keyframes
-      .filter((k) => k.trackId === track.id)
+      .filter((k) => {
+        if (k.trackId !== track.id) return false;
+        if (track.id === 'camera' || !actorId) return true;
+        if (k.actorId) return k.actorId === actorId;
+        return allowLegacyUntagged;
+      })
       .sort((a, b) => a.time - b.time);
 
     if (kfs.length === 0) continue;
@@ -167,9 +174,12 @@ export function upsertKeyframe(
 ): TimelineClip {
   const time = Number(Math.max(0, Math.min(clip.duration, kf.time)).toFixed(2));
   const threshold = 0.04;
-  const existingIndex = clip.keyframes.findIndex(
-    (item) => item.trackId === kf.trackId && Math.abs(item.time - time) <= threshold
-  );
+  const existingIndex = clip.keyframes.findIndex((item) => {
+    if (item.trackId !== kf.trackId) return false;
+    if (Math.abs(item.time - time) > threshold) return false;
+    if (kf.trackId === 'camera') return true;
+    return (item.actorId ?? '') === (kf.actorId ?? '');
+  });
 
   if (existingIndex >= 0) {
     const nextKfs = [...clip.keyframes];
@@ -211,13 +221,15 @@ export function createPoseKeyframes(
   movement: MovementId,
   cameraView: CameraViewId,
   facing: 1 | -1,
-  easing: EasingType = 'smooth'
+  easing: EasingType = 'smooth',
+  actorId?: string
 ): TimelineClip {
   let next = clip;
 
   next = upsertKeyframe(next, {
     time,
     trackId: 'root',
+    actorId,
     easing,
     value: { root: { ...transform }, pose: { body: pose.body } },
   });
@@ -225,6 +237,7 @@ export function createPoseKeyframes(
   next = upsertKeyframe(next, {
     time,
     trackId: 'head',
+    actorId,
     easing,
     value: { pose: { head: pose.head } },
   });
@@ -236,6 +249,7 @@ export function createPoseKeyframes(
   next = upsertKeyframe(next, {
     time,
     trackId: 'arms',
+    actorId,
     easing,
     value: { pose: armsPose },
   });
@@ -247,6 +261,7 @@ export function createPoseKeyframes(
   next = upsertKeyframe(next, {
     time,
     trackId: 'legs',
+    actorId,
     easing,
     value: { pose: legsPose },
   });
@@ -254,6 +269,7 @@ export function createPoseKeyframes(
   next = upsertKeyframe(next, {
     time,
     trackId: 'expression',
+    actorId,
     easing: 'linear',
     label: expression,
     value: { expression, movement },

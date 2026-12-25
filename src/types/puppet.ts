@@ -78,6 +78,20 @@ export type BackgroundPresetId =
   | 'sky'
   | 'room'
   | 'night'
+  | 'depan_rumah'
+  | 'dalam_rumah'
+  | 'ruang_tamu'
+  | 'dapur'
+  | 'kantor'
+  | 'pinggir_jalan'
+  | 'pasar'
+  | 'warung'
+  | 'kelas'
+  | 'halaman_sekolah'
+  | 'taman_kota'
+  | 'sawah'
+  | 'pantai'
+  | 'hutan'
   | 'custom';
 
 export interface SceneBackground {
@@ -85,10 +99,35 @@ export interface SceneBackground {
   customImageDataUrl?: string;
 }
 
+export type BuiltinPropId =
+  | 'sepeda_motor'
+  | 'mobil'
+  | 'sepeda'
+  | 'gerobak'
+  | 'perahu'
+  | 'pedang'
+  | 'bendera'
+  | 'banner_demo'
+  | 'spanduk'
+  | 'perisai'
+  | 'tongkat'
+  | 'payung'
+  | 'mikrofon'
+  | 'tas'
+  | 'kursi'
+  | 'bangku'
+  | 'sofa'
+  | 'meja'
+  | 'pohon'
+  | 'batu'
+  | 'api_unggun'
+  | 'kotak';
+
 export interface StageProp {
   id: string;
   name: string;
-  kind: 'image' | 'text';
+  kind: 'image' | 'text' | 'builtin';
+  builtinId?: BuiltinPropId;
   imageDataUrl?: string;
   text?: string;
   x: number;
@@ -97,6 +136,9 @@ export interface StageProp {
   rotation: number;
   layer: 'back' | 'front';
   flipX?: boolean;
+  /** Jika terpasang ke karakter, properti mengikuti posisi karakter atau tangannya. */
+  attachedToActorId?: string;
+  attachMode?: 'ride' | 'sit' | 'hold';
 }
 
 export type EasingType = 'linear' | 'easeInOut' | 'smooth';
@@ -200,6 +242,7 @@ export interface TimelineKeyframe {
   id: string;
   time: number;
   trackId: TrackGroupId;
+  actorId?: string;
   easing: EasingType;
   value: KeyframeValue;
   label?: string;
@@ -239,7 +282,10 @@ export type StoryActionType =
   | 'move-right'
   | 'center'
   | 'action'
-  | 'expression';
+  | 'expression'
+  | 'background'
+  | 'prop-use'
+  | 'prop-leave';
 
 export interface StoryStep {
   id: string;
@@ -250,6 +296,11 @@ export interface StoryStep {
   targetLabel?: string;
   movement?: MovementId;
   expression?: ExpressionId;
+  backgroundPreset?: BackgroundPresetId;
+  propId?: BuiltinPropId;
+  propAction?: 'ride' | 'sit' | 'hold' | 'drop' | 'place';
+  propText?: string;
+  enterFrom?: 'left' | 'right';
   dialogue?: string;
   durationSec: number;
   autoDuration: boolean;
@@ -258,17 +309,22 @@ export interface StoryStep {
   /** Rekaman suara dialog (ikut tersimpan di proyek dan cadangan JSON). */
   audioDataUrl?: string;
   audioDurationSec?: number;
+  /** Sumber audio dialog: rekaman mikrofon, unggahan file, atau suara AI. */
+  audioSource?: 'mic' | 'upload' | 'tts';
   /** Menandai awal kelompok adegan baru pada storyboard. */
   sceneBreakBefore?: boolean;
   /** Teks subtitle opsional; jika kosong, gunakan dialog. */
   subtitleText?: string;
 }
 
+export type TtsVoiceId = 'Puck' | 'Charon' | 'Kore' | 'Fenrir' | 'Zephyr';
+
 export type AspectRatio = '16:9' | '9:16';
 
 export interface StudioProject {
   aspectRatio?: AspectRatio;
   voiceEffects?: Record<string, import('../engine/voiceAudio').VoiceEffectId>;
+  ttsVoices?: Record<string, TtsVoiceId>;
   id: string;
   name: string;
   schemaVersion: number;
@@ -289,6 +345,7 @@ export interface StudioProject {
   timeline: TimelineClip;
   storyRawText?: string;
   storySteps?: StoryStep[];
+  storySpeed?: number;
   updatedAt: number;
 }
 
@@ -305,6 +362,9 @@ export interface HistorySnapshot {
   pose: PoseMap;
   expression: ExpressionId;
   movement: MovementId;
+  movementSpeed?: number;
+  speechText?: string;
+  showSpeechBubble?: boolean;
   cameraView: CameraViewId;
   facing: 1 | -1;
   props: StageProp[];
@@ -313,6 +373,11 @@ export interface HistorySnapshot {
   activeCharacterId: string;
   actors?: StageActor[];
   activeActorId?: string;
+  aspectRatio?: AspectRatio;
+  voiceEffects?: Record<string, import('../engine/voiceAudio').VoiceEffectId>;
+  ttsVoices?: Record<string, TtsVoiceId>;
+  storyRawText?: string;
+  storySteps?: StoryStep[];
 }
 
 export interface JsonBackupPayload {

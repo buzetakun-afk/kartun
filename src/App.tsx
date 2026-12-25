@@ -4,6 +4,7 @@ import { ChevronRight, Pause, Play, X } from 'lucide-react';
 import {
   BackgroundPresetId,
   BoneId,
+  BuiltinPropId,
   CameraViewId,
   CharacterAsset,
   ControlMode,
@@ -21,6 +22,7 @@ import {
   StudioProject,
   TimelineClip,
 } from './types/puppet';
+import { getBuiltinPropMeta } from './engine/propsCatalog';
 import {
   DEFAULT_TRANSFORM,
   clampBoneAngle,
@@ -220,17 +222,52 @@ export default function App() {
   const [future, setFuture] = useState<HistorySnapshot[]>([]);
   const stageRef = useRef<PuppetStageHandle>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const recordSampleTimeRef = useRef<number>(0);
+  const recordSampleTimeByTrackRef = useRef<Record<string, number>>({});
   const storyTimerRef = useRef<number | null>(null);
   const storyMoveRafRef = useRef<number | null>(null);
+  const storyTweenRef = useRef<{
+    actorInstanceId: string;
+    fromX: number;
+    toX: number;
+    durationMs: number;
+    elapsedMs: number;
+  } | null>(null);
+  const storyStepStartRef = useRef<number | null>(null);
+  const storyStepWaitMsRef = useRef<number>(0);
+  const storyRemainingMsRef = useRef<number | null>(null);
+  const projectRef = useRef<StudioProject>(project);
+  projectRef.current = project;
+  const charactersRef = useRef<CharacterAsset[]>(characters);
+  charactersRef.current = characters;
   const storyCharactersRef = useRef<CharacterAsset[]>(characters);
   storyCharactersRef.current = characters;
   const storyStepsRef = useRef<StoryStep[]>(project.storySteps ?? []);
   storyStepsRef.current = project.storySteps ?? [];
   const voiceEffectsRef = useRef(project.voiceEffects ?? {});
   voiceEffectsRef.current = project.voiceEffects ?? {};
+  const ttsVoicesRef = useRef(project.ttsVoices ?? {});
+  ttsVoicesRef.current = project.ttsVoices ?? {};
   const voiceEnabledRef = useRef<boolean>(voiceEnabled);
   voiceEnabledRef.current = voiceEnabled;
+  const storySpeed = Number.isFinite(project.storySpeed)
+    ? Math.max(0.5, Math.min(2.5, project.storySpeed!))
+    : 1;
+  const storySpeedRef = useRef<number>(storySpeed);
+  storySpeedRef.current = storySpeed;
+
+  const canSampleTrack = useCallback((trackId: string, intervalMs: number, force: boolean) => {
+    const now = performance.now();
+    if (force) {
+      recordSampleTimeByTrackRef.current[trackId] = now;
+      return true;
+    }
+    const prev = recordSampleTimeByTrackRef.current[trackId] ?? 0;
+    if (now - prev > intervalMs) {
+      recordSampleTimeByTrackRef.current[trackId] = now;
+      return true;
+    }
+    return false;
+  }, []);
 
   const notify = useCallback((message: string, isError = false) => {
     setToast({ message, isError });
@@ -272,8 +309,12 @@ export default function App() {
         pose: clonePose(synced.pose),
         expression: synced.expression,
         movement: synced.movement,
+        movementSpeed: synced.movementSpeed,
+        speechText: synced.speechText,
+        showSpeechBubble: synced.showSpeechBubble,
         cameraView: synced.cameraView,
         facing: synced.facing,
+        aspectRatio: synced.aspectRatio,
         props: JSON.parse(JSON.stringify(synced.props)),
         background: { ...synced.background },
         timeline: {
@@ -290,6 +331,12 @@ export default function App() {
         activeCharacterId: synced.activeCharacterId,
         actors: synced.actors ? JSON.parse(JSON.stringify(synced.actors)) : undefined,
         activeActorId: synced.activeActorId,
+        voiceEffects: synced.voiceEffects ? { ...synced.voiceEffects } : undefined,
+        ttsVoices: synced.ttsVoices ? { ...synced.ttsVoices } : undefined,
+        storyRawText: synced.storyRawText,
+        storySteps: synced.storySteps
+          ? JSON.parse(JSON.stringify(synced.storySteps))
+          : undefined,
       };
     },
     []
@@ -302,6 +349,10 @@ export default function App() {
     },
     [makeSnapshot]
   );
+
+  const handleInteractionStart = useCallback(() => {
+    pushHistory(projectRef.current);
+  }, [pushHistory]);
 
   const handleSave = useCallback(async () => {
     try {
@@ -317,51 +368,51 @@ export default function App() {
     }
   }, [project, characters, notify]);
 
+  const applySnapshot = useCallback((curr: StudioProject, snap: HistorySnapshot): StudioProject => ({
+    ...curr,
+    transform: snap.transform,
+    pose: snap.pose,
+    expression: snap.expression,
+    movement: snap.movement,
+    movementSpeed: snap.movementSpeed ?? curr.movementSpeed,
+    speechText: snap.speechText ?? curr.speechText,
+    showSpeechBubble: snap.showSpeechBubble ?? curr.showSpeechBubble,
+    cameraView: snap.cameraView,
+    facing: snap.facing,
+    aspectRatio: snap.aspectRatio ?? curr.aspectRatio,
+    props: snap.props,
+    background: snap.background,
+    timeline: snap.timeline,
+    activeCharacterId: snap.activeCharacterId,
+    actors: snap.actors ?? curr.actors,
+    activeActorId: snap.activeActorId ?? curr.activeActorId,
+    voiceEffects: snap.voiceEffects ?? curr.voiceEffects,
+    ttsVoices: snap.ttsVoices ?? curr.ttsVoices,
+    storyRawText: snap.storyRawText ?? curr.storyRawText,
+    storySteps: snap.storySteps ?? curr.storySteps,
+  }), []);
+
   const handleUndo = useCallback(() => {
     if (past.length === 0) return;
     const previous = past[past.length - 1];
     const currentSnap = makeSnapshot(project);
+    setIsPlaying(false);
+    setIsRecording(false);
     setPast((prev) => prev.slice(0, -1));
     setFuture((f) => [currentSnap, ...f.slice(0, MAX_HISTORY - 1)]);
-    setProject((curr) => ({
-      ...curr,
-      transform: previous.transform,
-      pose: previous.pose,
-      expression: previous.expression,
-      movement: previous.movement,
-      cameraView: previous.cameraView,
-      facing: previous.facing,
-      props: previous.props,
-      background: previous.background,
-      timeline: previous.timeline,
-      activeCharacterId: previous.activeCharacterId,
-      actors: previous.actors ?? curr.actors,
-      activeActorId: previous.activeActorId ?? curr.activeActorId,
-    }));
-  }, [past, project, makeSnapshot]);
+    setProject((curr) => applySnapshot(curr, previous));
+  }, [past, project, makeSnapshot, applySnapshot]);
 
   const handleRedo = useCallback(() => {
     if (future.length === 0) return;
     const next = future[0];
     const currentSnap = makeSnapshot(project);
+    setIsPlaying(false);
+    setIsRecording(false);
     setFuture((prev) => prev.slice(1));
     setPast((p) => [...p.slice(-(MAX_HISTORY - 1)), currentSnap]);
-    setProject((curr) => ({
-      ...curr,
-      transform: next.transform,
-      pose: next.pose,
-      expression: next.expression,
-      movement: next.movement,
-      cameraView: next.cameraView,
-      facing: next.facing,
-      props: next.props,
-      background: next.background,
-      timeline: next.timeline,
-      activeCharacterId: next.activeCharacterId,
-      actors: next.actors ?? curr.actors,
-      activeActorId: next.activeActorId ?? curr.activeActorId,
-    }));
-  }, [future, project, makeSnapshot]);
+    setProject((curr) => applySnapshot(curr, next));
+  }, [future, project, makeSnapshot, applySnapshot]);
 
   const handleSelectActor = useCallback((instanceId: string) => {
     setProject((curr) => {
@@ -477,6 +528,61 @@ export default function App() {
       window.cancelAnimationFrame(storyMoveRafRef.current);
       storyMoveRafRef.current = null;
     }
+    storyStepStartRef.current = null;
+  }, []);
+
+  const runStoryTween = useCallback(() => {
+    if (storyMoveRafRef.current !== null) {
+      window.cancelAnimationFrame(storyMoveRafRef.current);
+      storyMoveRafRef.current = null;
+    }
+    if (!storyTweenRef.current) return;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const meta = storyTweenRef.current;
+      if (!meta) {
+        storyMoveRafRef.current = null;
+        return;
+      }
+      const dt = Math.min(80, Math.max(0, now - last));
+      last = now;
+      meta.elapsedMs = Math.min(meta.durationMs, meta.elapsedMs + dt);
+      const rawT = Math.min(1, meta.elapsedMs / Math.max(1, meta.durationMs));
+      const eased = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
+      const nx = Number((meta.fromX + (meta.toX - meta.fromX) * eased).toFixed(1));
+      const done = rawT >= 1;
+      setProject((curr) => {
+        const isTargetActive = curr.activeActorId === meta.actorInstanceId;
+        const isRidingOrSitting = curr.props.some(
+          (p) =>
+            p.attachedToActorId === meta.actorInstanceId &&
+            (p.attachMode === 'ride' || p.attachMode === 'sit')
+        );
+        const finishMovement: MovementId = isRidingOrSitting ? 'sit' : 'idle';
+        const list = (curr.actors ?? []).map((a) =>
+          a.instanceId === meta.actorInstanceId
+            ? {
+                ...a,
+                transform: { ...a.transform, x: nx },
+                movement: done ? finishMovement : a.movement,
+              }
+            : a
+        );
+        return {
+          ...curr,
+          actors: list,
+          transform: isTargetActive ? { ...curr.transform, x: nx } : curr.transform,
+          movement: isTargetActive && done ? finishMovement : curr.movement,
+        };
+      });
+      if (!done) {
+        storyMoveRafRef.current = window.requestAnimationFrame(tick);
+      } else {
+        storyTweenRef.current = null;
+        storyMoveRafRef.current = null;
+      }
+    };
+    storyMoveRafRef.current = window.requestAnimationFrame(tick);
   }, []);
 
   useEffect(() => {
@@ -533,6 +639,9 @@ export default function App() {
         window.cancelAnimationFrame(storyMoveRafRef.current);
         storyMoveRafRef.current = null;
       }
+      storyTweenRef.current = null;
+      storyRemainingMsRef.current = null;
+      storyStepStartRef.current = null;
       setIsPlaying(false);
       setStudioMode('stage');
 
@@ -604,6 +713,17 @@ export default function App() {
           ];
         }
 
+        const nextBackground = step.backgroundPreset
+          ? { ...synced.background, preset: step.backgroundPreset }
+          : synced.background;
+
+        if (step.action === 'background') {
+          return {
+            ...synced,
+            background: nextBackground,
+          };
+        }
+
         // Stop previous speech bubbles & talking mouths cleanly
         list = list.map((a) => ({
           ...a,
@@ -639,7 +759,187 @@ export default function App() {
         const target = targetIdx >= 0 ? { ...list[targetIdx] } : null;
         const otherActor = target ?? list.find((_, idx) => idx !== actorIdx) ?? null;
 
-        if (step.action === 'approach' && target) {
+        let nextProps = synced.props;
+        if (step.action === 'prop-use' && step.propId) {
+          const meta = getBuiltinPropMeta(step.propId);
+          if (meta) {
+            const mode = step.propAction ?? meta.defaultMode;
+            if (mode === 'ride' || mode === 'sit') {
+              // Reuse existing prop of same type if attached to this actor or free
+              let targetProp =
+                nextProps.find(
+                  (p) =>
+                    p.kind === 'builtin' &&
+                    p.builtinId === meta.id &&
+                    p.attachedToActorId === actor.instanceId
+                ) ??
+                nextProps.find(
+                  (p) =>
+                    p.kind === 'builtin' &&
+                    p.builtinId === meta.id &&
+                    !p.attachedToActorId
+                );
+              if (!targetProp) {
+                targetProp = {
+                  id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  name: meta.label,
+                  kind: 'builtin',
+                  builtinId: meta.id,
+                  x: actor.transform.x,
+                  y: 192 - meta.groundOffsetY * meta.defaultScale,
+                  scale: meta.defaultScale,
+                  rotation: 0,
+                  layer: meta.defaultLayer,
+                  flipX: false,
+                };
+                nextProps = [...nextProps, targetProp];
+              }
+              const targetPropId = targetProp.id;
+              nextProps = nextProps.map((p) => {
+                if (p.id === targetPropId) {
+                  return {
+                    ...p,
+                    attachedToActorId: actor.instanceId,
+                    attachMode: mode,
+                    layer: meta.defaultLayer,
+                    flipX: false,
+                  };
+                }
+                // Detach any previous ride/sit prop from this same actor
+                if (
+                  p.attachedToActorId === actor.instanceId &&
+                  (p.attachMode === 'ride' || p.attachMode === 'sit')
+                ) {
+                  return { ...p, attachedToActorId: undefined, attachMode: undefined };
+                }
+                return p;
+              });
+
+              actor.transform = {
+                ...actor.transform,
+                y: DEFAULT_TRANSFORM.y + (meta.seatOffset?.y ?? 4),
+              };
+              actor.movement = 'sit';
+              if (step.expression) actor.expression = step.expression;
+
+              if (mode === 'ride') {
+                let side: 'left' | 'right' = step.enterFrom ?? 'left';
+                if (!step.enterFrom && otherActor) {
+                  side = otherActor.transform.x >= 0 ? 'left' : 'right';
+                }
+                const startX = side === 'left' ? -520 : 520;
+                const endX = otherActor
+                  ? Math.max(-340, Math.min(340, otherActor.transform.x + (side === 'left' ? -175 : 175)))
+                  : side === 'left'
+                  ? -40
+                  : 40;
+                actor.facing = side === 'left' ? 1 : -1;
+                actor.transform = { ...actor.transform, x: startX };
+                tweenBox.value = {
+                  actorInstanceId: actor.instanceId,
+                  fromX: startX,
+                  toX: endX,
+                  durationMs: Math.max(
+                    320,
+                    Math.min(2200, step.durationSec * 850) / storySpeedRef.current
+                  ),
+                };
+              } else {
+                actor.transform = { ...actor.transform, x: targetProp.x };
+              }
+            } else if (mode === 'hold') {
+              const existing = nextProps.find(
+                (p) =>
+                  p.kind === 'builtin' &&
+                  p.builtinId === meta.id &&
+                  p.attachedToActorId === actor.instanceId
+              );
+              const nextText = step.propText ?? meta.defaultText;
+              if (existing) {
+                nextProps = nextProps.map((p) =>
+                  p.id === existing.id
+                    ? { ...p, text: nextText, attachMode: 'hold', flipX: false }
+                    : p
+                );
+              } else {
+                const newProp: StageProp = {
+                  id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  name: meta.label,
+                  kind: 'builtin',
+                  builtinId: meta.id,
+                  text: nextText,
+                  x: actor.transform.x,
+                  y: 120,
+                  scale: meta.defaultScale,
+                  rotation: 0,
+                  layer: meta.defaultLayer,
+                  flipX: false,
+                  attachedToActorId: actor.instanceId,
+                  attachMode: 'hold',
+                };
+                nextProps = [
+                  ...nextProps.map((p) =>
+                    p.attachedToActorId === actor.instanceId && p.attachMode === 'hold'
+                      ? { ...p, attachedToActorId: undefined, attachMode: undefined }
+                      : p
+                  ),
+                  newProp,
+                ];
+              }
+              if (step.expression) actor.expression = step.expression;
+              if (step.movement) actor.movement = step.movement;
+            } else {
+              const newProp: StageProp = {
+                id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                name: meta.label,
+                kind: 'builtin',
+                builtinId: meta.id,
+                text: step.propText ?? meta.defaultText,
+                x: Math.max(-380, Math.min(380, actor.transform.x + actor.facing * 140)),
+                y: 192 - meta.groundOffsetY * meta.defaultScale,
+                scale: meta.defaultScale,
+                rotation: 0,
+                layer: meta.defaultLayer,
+                flipX: false,
+              };
+              nextProps = [...nextProps, newProp];
+            }
+          }
+        } else if (step.action === 'prop-leave') {
+          let leftRideOrSit = false;
+          nextProps = nextProps.map((p) => {
+            if (p.attachedToActorId !== actor.instanceId) return p;
+            if (step.propId && p.builtinId !== step.propId) return p;
+            const meta = getBuiltinPropMeta(p.builtinId);
+            const safeScale = Number.isFinite(p.scale) && p.scale > 0.05 ? p.scale : 1;
+            const groundOff = meta?.groundOffsetY ?? 40;
+            const seatX = meta?.seatOffset?.x ?? 0;
+            if (p.attachMode === 'ride' || p.attachMode === 'sit') {
+              leftRideOrSit = true;
+            }
+            return {
+              ...p,
+              attachedToActorId: undefined,
+              attachMode: undefined,
+              x:
+                p.attachMode === 'hold'
+                  ? Math.max(-420, Math.min(420, actor.transform.x + actor.facing * 72))
+                  : actor.transform.x - seatX * safeScale * actor.facing,
+              y: 192 - groundOff * safeScale,
+              flipX: actor.facing === -1,
+            };
+          });
+          if (leftRideOrSit) {
+            const stepSide = actor.facing === 1 ? -96 : 96;
+            actor.transform = {
+              ...actor.transform,
+              x: Math.max(-420, Math.min(420, actor.transform.x + stepSide)),
+              y: DEFAULT_TRANSFORM.y,
+            };
+            actor.movement = 'idle';
+          }
+          if (step.expression) actor.expression = step.expression;
+        } else if (step.action === 'approach' && target) {
           const side = actor.transform.x <= target.transform.x ? -1 : 1;
           const desiredX = Math.max(-420, Math.min(420, target.transform.x + side * 165));
           const dir: 1 | -1 = target.transform.x >= actor.transform.x ? 1 : -1;
@@ -652,7 +952,10 @@ export default function App() {
               actorInstanceId: actor.instanceId,
               fromX: actor.transform.x,
               toX: desiredX,
-              durationMs: Math.max(550, Math.min(1800, step.durationSec * 820)),
+              durationMs: Math.max(
+                220,
+                Math.min(1500, step.durationSec * 780) / storySpeedRef.current
+              ),
             };
           } else {
             actor.movement = 'idle';
@@ -669,7 +972,10 @@ export default function App() {
               actorInstanceId: actor.instanceId,
               fromX: actor.transform.x,
               toX: desiredX,
-              durationMs: Math.max(550, Math.min(1800, step.durationSec * 820)),
+              durationMs: Math.max(
+                220,
+                Math.min(1500, step.durationSec * 780) / storySpeedRef.current
+              ),
             };
           } else {
             actor.movement = 'idle';
@@ -689,7 +995,10 @@ export default function App() {
             actorInstanceId: actor.instanceId,
             fromX: actor.transform.x,
             toX: desiredX,
-            durationMs: Math.max(550, Math.min(1500, step.durationSec * 800)),
+            durationMs: Math.max(
+              220,
+              Math.min(1400, step.durationSec * 760) / storySpeedRef.current
+            ),
           };
         } else if (step.action === 'move-right') {
           const desiredX = Math.min(420, actor.transform.x + 190);
@@ -699,7 +1008,10 @@ export default function App() {
             actorInstanceId: actor.instanceId,
             fromX: actor.transform.x,
             toX: desiredX,
-            durationMs: Math.max(550, Math.min(1500, step.durationSec * 800)),
+            durationMs: Math.max(
+              220,
+              Math.min(1400, step.durationSec * 760) / storySpeedRef.current
+            ),
           };
         } else if (step.action === 'center') {
           const desiredX = 0;
@@ -710,7 +1022,10 @@ export default function App() {
               actorInstanceId: actor.instanceId,
               fromX: actor.transform.x,
               toX: desiredX,
-              durationMs: Math.max(550, Math.min(1500, step.durationSec * 800)),
+              durationMs: Math.max(
+                220,
+                Math.min(1400, step.durationSec * 760) / storySpeedRef.current
+              ),
             };
           } else {
             actor.movement = 'idle';
@@ -733,14 +1048,18 @@ export default function App() {
             playClip(
               step.audioDataUrl,
               voiceEffectsRef.current[actor.characterId],
-              voiceEnabledRef.current
+              voiceEnabledRef.current,
+              storySpeedRef.current
             );
           } else if (!exportRef.current) {
             speakCharacterLine(
               actor.speechText,
               actor.characterId,
               actor.label,
-              voiceEnabledRef.current
+              voiceEnabledRef.current,
+              undefined,
+              ttsVoicesRef.current[actor.characterId],
+              storySpeedRef.current
             );
           }
         } else if (step.action === 'action') {
@@ -760,7 +1079,10 @@ export default function App() {
               actorInstanceId: actor.instanceId,
               fromX,
               toX,
-              durationMs: Math.max(550, Math.min(1800, step.durationSec * 820)),
+              durationMs: Math.max(
+                220,
+                Math.min(1500, step.durationSec * 780) / storySpeedRef.current
+              ),
             };
           }
         } else if (step.action === 'expression') {
@@ -772,6 +1094,8 @@ export default function App() {
 
         return {
           ...synced,
+          background: nextBackground,
+          props: nextProps,
           actors: list,
           activeActorId: actor.instanceId,
           activeCharacterId: actor.characterId,
@@ -787,44 +1111,14 @@ export default function App() {
       }));
 
       if (tweenBox.value) {
-        const meta = tweenBox.value;
-        const start = performance.now();
-        const tick = (now: number) => {
-          const rawT = Math.min(1, (now - start) / meta.durationMs);
-          const eased = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
-          const nx = Number((meta.fromX + (meta.toX - meta.fromX) * eased).toFixed(1));
-          const done = rawT >= 1;
-          setProject((curr) => {
-            const isTargetActive = curr.activeActorId === meta.actorInstanceId;
-            const list = (curr.actors ?? []).map((a) =>
-              a.instanceId === meta.actorInstanceId
-                ? {
-                    ...a,
-                    transform: { ...a.transform, x: nx },
-                    movement: done ? ('idle' as MovementId) : a.movement,
-                  }
-                : a
-            );
-            return {
-              ...curr,
-              actors: list,
-              transform: isTargetActive ? { ...curr.transform, x: nx } : curr.transform,
-              movement: isTargetActive && done ? 'idle' : curr.movement,
-            };
-          });
-          if (!done) {
-            storyMoveRafRef.current = window.requestAnimationFrame(tick);
-          } else {
-            storyMoveRafRef.current = null;
-          }
-        };
-        storyMoveRafRef.current = window.requestAnimationFrame(tick);
+        storyTweenRef.current = { ...tweenBox.value, elapsedMs: 0 };
+        runStoryTween();
       }
     },
-    [cancelStoryTimers, stopAllStorySpeaking]
+    [cancelStoryTimers, stopAllStorySpeaking, runStoryTween]
   );
 
-  // Auto-advance timer when story is playing
+  // Auto-advance timer when story is playing (supports pause/resume without restarting step)
   useEffect(() => {
     if (!isStoryPlaying || storyStepIndex < 0) return;
     const steps = storyStepsRef.current;
@@ -832,18 +1126,31 @@ export default function App() {
     if (!step) {
       setIsStoryPlaying(false);
       setStoryStepIndex(-1);
+      storyRemainingMsRef.current = null;
+      storyTweenRef.current = null;
       stopAllStorySpeaking();
       return;
     }
 
+    const speed = storySpeedRef.current;
     const seconds =
       step.audioDataUrl && step.audioDurationSec
-        ? step.audioDurationSec /
+        ? (step.audioDurationSec /
             effectRate(voiceEffectsRef.current[step.actorCharacterId]) +
-          0.35
-        : step.durationSec;
-    const waitMs = Math.max(600, seconds * 1000);
+            0.15) /
+          speed
+        : step.durationSec / speed;
+    const defaultWaitMs = Math.max(250, seconds * 1000);
+    const waitMs =
+      storyRemainingMsRef.current !== null
+        ? Math.max(150, storyRemainingMsRef.current)
+        : defaultWaitMs;
+    storyRemainingMsRef.current = null;
+    storyStepWaitMsRef.current = waitMs;
+    storyStepStartRef.current = performance.now();
+
     storyTimerRef.current = window.setTimeout(() => {
+      storyStepStartRef.current = null;
       const nextIdx = storyStepIndex + 1;
       if (nextIdx < storyStepsRef.current.length) {
         setStoryStepIndex(nextIdx);
@@ -851,6 +1158,7 @@ export default function App() {
       } else {
         setIsStoryPlaying(false);
         setStoryStepIndex(-1);
+        storyTweenRef.current = null;
         stopAllStorySpeaking();
         notify('Cerita selesai diputar!');
       }
@@ -873,23 +1181,42 @@ export default function App() {
         window.clearTimeout(storyTimerRef.current);
         storyTimerRef.current = null;
       }
+      if (storyMoveRafRef.current !== null) {
+        window.cancelAnimationFrame(storyMoveRafRef.current);
+        storyMoveRafRef.current = null;
+      }
+      if (storyStepStartRef.current !== null) {
+        const elapsed = performance.now() - storyStepStartRef.current;
+        storyRemainingMsRef.current = Math.max(150, storyStepWaitMsRef.current - elapsed);
+        storyStepStartRef.current = null;
+      }
       setIsStoryPlaying(false);
+      return;
+    }
+    if (
+      storyStepIndex >= 0 &&
+      storyStepIndex < steps.length &&
+      storyRemainingMsRef.current !== null
+    ) {
+      runStoryTween();
+      setIsStoryPlaying(true);
       return;
     }
     const startIdx =
       storyStepIndex >= 0 && storyStepIndex < steps.length ? storyStepIndex : 0;
+    storyRemainingMsRef.current = null;
+    storyTweenRef.current = null;
     setStoryStepIndex(startIdx);
     executeStoryStep(startIdx);
     setIsStoryPlaying(true);
-  }, [isStoryPlaying, storyStepIndex, executeStoryStep]);
+  }, [isStoryPlaying, storyStepIndex, executeStoryStep, runStoryTween]);
 
   const handleStoryNextStep = useCallback(() => {
     const steps = storyStepsRef.current;
     if (steps.length === 0) return;
-    if (storyTimerRef.current !== null) {
-      window.clearTimeout(storyTimerRef.current);
-      storyTimerRef.current = null;
-    }
+    cancelStoryTimers();
+    storyRemainingMsRef.current = null;
+    storyTweenRef.current = null;
     const nextIdx = storyStepIndex + 1;
     if (nextIdx >= steps.length) {
       setIsStoryPlaying(false);
@@ -900,10 +1227,12 @@ export default function App() {
     }
     setStoryStepIndex(nextIdx);
     executeStoryStep(nextIdx);
-  }, [storyStepIndex, executeStoryStep, stopAllStorySpeaking, notify]);
+  }, [storyStepIndex, cancelStoryTimers, executeStoryStep, stopAllStorySpeaking, notify]);
 
   const handleStoryStopReset = useCallback(() => {
     cancelStoryTimers();
+    storyRemainingMsRef.current = null;
+    storyTweenRef.current = null;
     setIsStoryPlaying(false);
     setStoryStepIndex(-1);
     stopAllStorySpeaking();
@@ -913,14 +1242,13 @@ export default function App() {
     (index: number) => {
       const steps = storyStepsRef.current;
       if (index < 0 || index >= steps.length) return;
-      if (storyTimerRef.current !== null) {
-        window.clearTimeout(storyTimerRef.current);
-        storyTimerRef.current = null;
-      }
+      cancelStoryTimers();
+      storyRemainingMsRef.current = null;
+      storyTweenRef.current = null;
       setStoryStepIndex(index);
       executeStoryStep(index);
     },
-    [executeStoryStep]
+    [cancelStoryTimers, executeStoryStep]
   );
 
   useEffect(() => {
@@ -947,13 +1275,30 @@ export default function App() {
         await saveCharacter(char).catch(() => {});
         setCharacters((prev) => [prev[0], char, ...prev.slice(1)]);
         pushHistory(project);
-        setProject((curr) => ({
-          ...curr,
-          activeCharacterId: char.id,
-          pose: createZeroPose(),
-          transform: { ...DEFAULT_TRANSFORM },
-          movement: 'stop',
-        }));
+        setProject((curr) => {
+          const synced = syncActiveActor(curr);
+          const shortName = getShortCharName(char.name);
+          const nextActors = (synced.actors ?? []).map((a) =>
+            a.instanceId === synced.activeActorId
+              ? {
+                  ...a,
+                  characterId: char.id,
+                  label: shortName,
+                  pose: createZeroPose(),
+                  transform: { ...DEFAULT_TRANSFORM },
+                  movement: 'stop' as MovementId,
+                }
+              : a
+          );
+          return {
+            ...synced,
+            activeCharacterId: char.id,
+            actors: nextActors,
+            pose: createZeroPose(),
+            transform: { ...DEFAULT_TRANSFORM },
+            movement: 'stop',
+          };
+        });
         setSelectedBoneId(null);
         setStudioMode('stage');
         notify(`"${char.name}" diimpor sebagai PNG datar. Klik Siapkan Rig untuk memotong bagian tubuh.`);
@@ -1114,6 +1459,59 @@ export default function App() {
     [project, pushHistory]
   );
 
+  const handleAddBuiltinProp = useCallback(
+    (builtinId: BuiltinPropId) => {
+      const meta = getBuiltinPropMeta(builtinId);
+      if (!meta) return;
+      pushHistory(project);
+      const attach = meta.defaultMode === 'hold' || meta.defaultMode === 'ride';
+      const newProp: StageProp = {
+        id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: meta.label,
+        kind: 'builtin',
+        builtinId: meta.id,
+        text: meta.supportsText ? meta.defaultText : undefined,
+        x: attach
+          ? project.transform.x
+          : Math.max(-360, Math.min(360, project.transform.x + project.facing * 130)),
+        y: 192 - meta.groundOffsetY * meta.defaultScale,
+        scale: meta.defaultScale,
+        rotation: 0,
+        layer: meta.defaultLayer,
+        flipX: false,
+        attachedToActorId: attach ? activeActorId : undefined,
+        attachMode:
+          meta.defaultMode === 'hold'
+            ? 'hold'
+            : meta.defaultMode === 'ride'
+            ? 'ride'
+            : undefined,
+      };
+      setProject((curr) => ({
+        ...curr,
+        props: [...curr.props, newProp],
+        ...(meta.defaultMode === 'ride'
+          ? {
+              movement: 'sit' as MovementId,
+              transform: {
+                ...curr.transform,
+                y: DEFAULT_TRANSFORM.y + (meta.seatOffset?.y ?? 4),
+              },
+            }
+          : {}),
+      }));
+      setActivePropId(newProp.id);
+      notify(
+        meta.defaultMode === 'ride'
+          ? `${meta.label} dipasang ke ${activeActor.label}.`
+          : meta.defaultMode === 'hold'
+          ? `${meta.label} dipegang oleh ${activeActor.label}.`
+          : `${meta.label} ditambahkan ke panggung.`
+      );
+    },
+    [project, pushHistory, activeActorId, activeActor.label, notify]
+  );
+
   const handleUpdateProp = useCallback(
     (id: string, patch: Partial<StageProp>, commit = false) => {
       if (commit) pushHistory(project);
@@ -1126,14 +1524,14 @@ export default function App() {
   );
 
   const handleMoveProp = useCallback(
-    (id: string, x: number, y: number, commit: boolean) => {
-      if (commit) pushHistory(project);
+    (id: string, x: number, y: number, commit: boolean, skipHistory = false) => {
+      if (commit && !skipHistory) pushHistory(projectRef.current);
       setProject((curr) => ({
         ...curr,
         props: curr.props.map((p) => (p.id === id ? { ...p, x, y } : p)),
       }));
     },
-    [project, pushHistory]
+    [pushHistory]
   );
 
   const handleDeleteProp = useCallback(
@@ -1149,31 +1547,28 @@ export default function App() {
   );
 
   const handleTransformChange = useCallback(
-    (nextTransform: RootTransform, commit: boolean) => {
-      if (commit) pushHistory(project);
+    (nextTransform: RootTransform, commit: boolean, skipHistory = false) => {
+      if (commit && !skipHistory) pushHistory(projectRef.current);
       setProject((curr) => {
         let nextTimeline = curr.timeline;
-        if (isRecording) {
-          const now = performance.now();
-          if (commit || now - recordSampleTimeRef.current > 120) {
-            recordSampleTimeRef.current = now;
-            nextTimeline = upsertKeyframe(curr.timeline, {
-              time: playheadTime,
-              trackId: 'root',
-              easing: 'smooth',
-              value: { root: { ...nextTransform }, pose: { body: curr.pose.body } },
-            });
-          }
+        if (isRecording && canSampleTrack('root', 120, commit)) {
+          nextTimeline = upsertKeyframe(curr.timeline, {
+            time: playheadTime,
+            trackId: 'root',
+            actorId: curr.activeActorId,
+            easing: 'smooth',
+            value: { root: { ...nextTransform }, pose: { body: curr.pose.body } },
+          });
         }
         return { ...curr, transform: nextTransform, timeline: nextTimeline };
       });
     },
-    [project, pushHistory, isRecording, playheadTime]
+    [pushHistory, isRecording, playheadTime, canSampleTrack]
   );
 
   const handlePoseChange = useCallback(
-    (nextPose: PoseMap, changedBone: BoneId, commit: boolean) => {
-      if (commit) pushHistory(project);
+    (nextPose: PoseMap, changedBone: BoneId, commit: boolean, skipHistory = false) => {
+      if (commit && !skipHistory) pushHistory(projectRef.current);
       if (isPlaying && !isRecording) setIsPlaying(false);
       setProject((curr) => {
         const shouldCalmMovement =
@@ -1182,13 +1577,12 @@ export default function App() {
           getBoneGroup(changedBone) === 'arms';
         let nextTimeline = curr.timeline;
         if (isRecording) {
-          const now = performance.now();
-          if (commit || now - recordSampleTimeRef.current > 100) {
-            recordSampleTimeRef.current = now;
-            const trackId = getBoneGroup(changedBone);
+          const trackId = getBoneGroup(changedBone);
+          if (canSampleTrack(trackId, 100, commit)) {
             nextTimeline = upsertKeyframe(curr.timeline, {
               time: playheadTime,
               trackId,
+              actorId: curr.activeActorId,
               easing: 'smooth',
               value: { pose: { ...nextPose } },
             });
@@ -1202,7 +1596,7 @@ export default function App() {
         };
       });
     },
-    [project, pushHistory, isRecording, isPlaying, playheadTime]
+    [pushHistory, isRecording, isPlaying, playheadTime, canSampleTrack]
   );
 
   const handleResetPose = useCallback(() => {
@@ -1217,7 +1611,7 @@ export default function App() {
 
   const handleMoveBody = useCallback(
     (dx: number, dy: number, commit: boolean) => {
-      if (commit) pushHistory(project);
+      if (commit) pushHistory(projectRef.current);
       setProject((curr) => {
         const nextTransform: RootTransform = {
           ...curr.transform,
@@ -1227,24 +1621,21 @@ export default function App() {
         const nextFacing: 1 | -1 =
           dx > 0.35 ? 1 : dx < -0.35 ? -1 : curr.facing;
         let nextTimeline = curr.timeline;
-        if (isRecording) {
-          const now = performance.now();
-          if (commit || now - recordSampleTimeRef.current > 100) {
-            recordSampleTimeRef.current = now;
-            nextTimeline = upsertKeyframe(curr.timeline, {
+        if (isRecording && canSampleTrack('root', 100, commit)) {
+          nextTimeline = upsertKeyframe(curr.timeline, {
+            time: playheadTime,
+            trackId: 'root',
+            actorId: curr.activeActorId,
+            easing: 'smooth',
+            value: { root: { ...nextTransform }, pose: { body: curr.pose.body } },
+          });
+          if (nextFacing !== curr.facing) {
+            nextTimeline = upsertKeyframe(nextTimeline, {
               time: playheadTime,
-              trackId: 'root',
-              easing: 'smooth',
-              value: { root: { ...nextTransform }, pose: { body: curr.pose.body } },
+              trackId: 'camera',
+              easing: 'linear',
+              value: { cameraView: curr.cameraView, facing: nextFacing },
             });
-            if (nextFacing !== curr.facing) {
-              nextTimeline = upsertKeyframe(nextTimeline, {
-                time: playheadTime,
-                trackId: 'camera',
-                easing: 'linear',
-                value: { cameraView: curr.cameraView, facing: nextFacing },
-              });
-            }
           }
         }
         return {
@@ -1255,13 +1646,13 @@ export default function App() {
         };
       });
     },
-    [project, pushHistory, isRecording, playheadTime]
+    [pushHistory, isRecording, playheadTime, canSampleTrack]
   );
 
   const handleAdjustArm = useCallback(
     (side: 'left' | 'right', deltaLift: number, commit: boolean) => {
       if (activeCharacter.sourceType === 'flat-png') return;
-      if (commit) pushHistory(project);
+      if (commit) pushHistory(projectRef.current);
       if (isPlaying && !isRecording) setIsPlaying(false);
       setProject((curr) => {
         const shouldCalmMovement =
@@ -1276,17 +1667,14 @@ export default function App() {
           deltaLift
         );
         let nextTimeline = curr.timeline;
-        if (isRecording) {
-          const now = performance.now();
-          if (commit || now - recordSampleTimeRef.current > 90) {
-            recordSampleTimeRef.current = now;
-            nextTimeline = upsertKeyframe(curr.timeline, {
-              time: playheadTime,
-              trackId: 'arms',
-              easing: 'smooth',
-              value: { pose: { ...nextPose } },
-            });
-          }
+        if (isRecording && canSampleTrack('arms', 90, commit)) {
+          nextTimeline = upsertKeyframe(curr.timeline, {
+            time: playheadTime,
+            trackId: 'arms',
+            actorId: curr.activeActorId,
+            easing: 'smooth',
+            value: { pose: { ...nextPose } },
+          });
         }
         return {
           ...curr,
@@ -1296,13 +1684,13 @@ export default function App() {
         };
       });
     },
-    [activeCharacter, project, pushHistory, isRecording, isPlaying, playheadTime]
+    [activeCharacter, pushHistory, isRecording, isPlaying, playheadTime, canSampleTrack]
   );
 
   const handleAdjustHead = useCallback(
     (deltaDeg: number, commit: boolean) => {
       if (activeCharacter.sourceType === 'flat-png') return;
-      if (commit) pushHistory(project);
+      if (commit) pushHistory(projectRef.current);
       setProject((curr) => {
         const clamped = Number(
           clampBoneAngle(
@@ -1313,22 +1701,19 @@ export default function App() {
         );
         const nextPose = { ...curr.pose, head: clamped };
         let nextTimeline = curr.timeline;
-        if (isRecording) {
-          const now = performance.now();
-          if (commit || now - recordSampleTimeRef.current > 90) {
-            recordSampleTimeRef.current = now;
-            nextTimeline = upsertKeyframe(curr.timeline, {
-              time: playheadTime,
-              trackId: 'head',
-              easing: 'smooth',
-              value: { pose: { head: clamped } },
-            });
-          }
+        if (isRecording && canSampleTrack('head', 90, commit)) {
+          nextTimeline = upsertKeyframe(curr.timeline, {
+            time: playheadTime,
+            trackId: 'head',
+            actorId: curr.activeActorId,
+            easing: 'smooth',
+            value: { pose: { head: clamped } },
+          });
         }
         return { ...curr, pose: nextPose, timeline: nextTimeline };
       });
     },
-    [activeCharacter, project, pushHistory, isRecording, playheadTime]
+    [activeCharacter, pushHistory, isRecording, playheadTime, canSampleTrack]
   );
 
   const handleCenterHead = useCallback(() => {
@@ -1349,6 +1734,7 @@ export default function App() {
           nextTimeline = upsertKeyframe(curr.timeline, {
             time: playheadTime,
             trackId: 'expression',
+            actorId: curr.activeActorId,
             easing: 'linear',
             label: nextExpr,
             value: { expression: nextExpr, movement: curr.movement },
@@ -1369,6 +1755,7 @@ export default function App() {
           nextTimeline = upsertKeyframe(curr.timeline, {
             time: playheadTime,
             trackId: 'expression',
+            actorId: curr.activeActorId,
             easing: 'linear',
             label: mov,
             value: { expression: curr.expression, movement: mov },
@@ -1437,17 +1824,74 @@ export default function App() {
 
   const handleDeleteCharacter = useCallback(
     (id: string) => {
-      setCharacters((prev) => {
-        const remaining = prev.filter((c) => c.id !== id);
-        if (project.activeCharacterId === id && remaining.length > 0) {
-          setProject((curr) => ({ ...curr, activeCharacterId: remaining[0].id }));
+      const remaining = charactersRef.current.filter((c) => c.id !== id);
+      if (remaining.length === 0) {
+        notify('Minimal harus tersisa satu karakter di pustaka.', true);
+        return;
+      }
+      const fallback = remaining[0];
+      const fallbackLabel = getShortCharName(fallback.name);
+      setCharacters(remaining);
+      setProject((curr) => {
+        const synced = syncActiveActor(curr);
+        const keptActors = (synced.actors ?? []).filter((a) => a.characterId !== id);
+        let nextActors: StageActor[];
+        if (keptActors.length > 0) {
+          nextActors = keptActors;
+        } else {
+          nextActors = [
+            {
+              instanceId: synced.activeActorId ?? 'actor-main',
+              characterId: fallback.id,
+              label: fallbackLabel,
+              transform: { ...DEFAULT_TRANSFORM },
+              facing: 1,
+              pose: createZeroPose(),
+              expression: 'neutral',
+              movement: 'idle',
+              movementSpeed: 1,
+              speechText: '',
+              showSpeechBubble: false,
+            },
+          ];
         }
-        return remaining;
+        const activeStillExists = nextActors.some(
+          (a) => a.instanceId === synced.activeActorId
+        );
+        const nextActive = activeStillExists
+          ? nextActors.find((a) => a.instanceId === synced.activeActorId)!
+          : nextActors[0];
+        const nextStorySteps = (synced.storySteps ?? []).map((s) => {
+          const updatedActor =
+            s.actorCharacterId === id
+              ? { actorCharacterId: fallback.id, actorLabel: fallbackLabel }
+              : {};
+          const updatedTarget =
+            s.targetCharacterId === id
+              ? { targetCharacterId: undefined, targetLabel: undefined }
+              : {};
+          return { ...s, ...updatedActor, ...updatedTarget };
+        });
+        return {
+          ...synced,
+          actors: nextActors,
+          activeActorId: nextActive.instanceId,
+          activeCharacterId: nextActive.characterId,
+          transform: { ...nextActive.transform },
+          facing: nextActive.facing,
+          pose: clonePose(nextActive.pose),
+          expression: nextActive.expression,
+          movement: nextActive.movement,
+          movementSpeed: nextActive.movementSpeed,
+          speechText: nextActive.speechText,
+          showSpeechBubble: nextActive.showSpeechBubble,
+          storySteps: nextStorySteps,
+        };
       });
       void deleteCharacterFromDb(id).catch(() => {});
       notify('Karakter dihapus dari pustaka lokal.');
     },
-    [project.activeCharacterId, notify]
+    [notify]
   );
 
   const handleToggleVoice = useCallback(() => {
@@ -1466,20 +1910,47 @@ export default function App() {
   const handleSpeakNow = useCallback(
     (text: string) => {
       const clean = text.trim() || 'Halo!';
-      setProject((curr) => ({
-        ...curr,
-        speechText: clean,
-        showSpeechBubble: true,
-        expression: 'talking',
-      }));
+      const actorId = activeActorId;
+      setProject((curr) => {
+        const synced = syncActiveActor(curr);
+        const nextActors = (synced.actors ?? []).map((a) =>
+          a.instanceId === actorId
+            ? {
+                ...a,
+                speechText: clean,
+                showSpeechBubble: true,
+                isTalking: voiceEnabledRef.current,
+              }
+            : a
+        );
+        return {
+          ...synced,
+          actors: nextActors,
+          speechText: clean,
+          showSpeechBubble: true,
+        };
+      });
+      if (!voiceEnabledRef.current) {
+        notify('Suara dimatikan — nyalakan Suara On untuk mendengar.');
+        return;
+      }
       speakCharacterLine(
         clean,
         activeCharacter.id,
         activeActor.label,
-        true
+        true,
+        () => {
+          setProject((curr) => ({
+            ...curr,
+            actors: (curr.actors ?? []).map((a) =>
+              a.instanceId === actorId ? { ...a, isTalking: false } : a
+            ),
+          }));
+        },
+        ttsVoicesRef.current[activeCharacter.id]
       );
     },
-    [activeCharacter.id, activeActor.label]
+    [activeActorId, activeCharacter.id, activeActor.label, notify]
   );
 
   const handleToggleRecord = useCallback(() => {
@@ -1516,7 +1987,8 @@ export default function App() {
         curr.movement,
         curr.cameraView,
         curr.facing,
-        'smooth'
+        'smooth',
+        curr.activeActorId
       ),
     }));
     notify(`Keyframe ditambahkan pada ${playheadTime.toFixed(2)}d.`);
@@ -1595,10 +2067,25 @@ export default function App() {
         imported.project = migrateProject(
           raw.transform && raw.pose ? syncActiveActor(raw) : raw
         );
+        const fallbackChar = imported.characters[0];
+        const fallbackLabel = getShortCharName(fallbackChar.name);
         const knownIds = new Set(imported.characters.map((c) => c.id));
         imported.project.actors = imported.project.actors?.map((a) =>
-          knownIds.has(a.characterId) ? a : { ...a, characterId: imported.characters[0].id }
+          knownIds.has(a.characterId)
+            ? a
+            : { ...a, characterId: fallbackChar.id, label: fallbackLabel }
         );
+        if (imported.project.storySteps) {
+          imported.project.storySteps = imported.project.storySteps.map((s) => ({
+            ...s,
+            ...(knownIds.has(s.actorCharacterId)
+              ? {}
+              : { actorCharacterId: fallbackChar.id, actorLabel: fallbackLabel }),
+            ...(s.targetCharacterId && !knownIds.has(s.targetCharacterId)
+              ? { targetCharacterId: undefined, targetLabel: undefined }
+              : {}),
+          }));
+        }
         const active = imported.project.actors?.find(
           (a) => a.instanceId === imported.project.activeActorId
         );
@@ -1666,12 +2153,26 @@ export default function App() {
       try {
         unlockAudio();
         if (source === 'story') {
-          // Semua rekaman disiapkan dulu agar tidak terlambat di video
-          await Promise.all(
-            storyStepsRef.current
-              .filter((s) => s.audioDataUrl)
-              .map((s) => loadClip(s.audioDataUrl!))
-          );
+          // Semua rekaman disiapkan dulu agar tidak terlambat di video; abaikan yang gagal agar ekspor tetap berjalan
+          const audioSteps = storyStepsRef.current.filter((s) => s.audioDataUrl);
+          if (audioSteps.length > 0) {
+            const results = await Promise.allSettled(
+              audioSteps.map((s) => loadClip(s.audioDataUrl!))
+            );
+            const failedCount = results.filter((r) => r.status === 'rejected').length;
+            if (failedCount > 0) {
+              notify(
+                `${failedCount} rekaman suara gagal dimuat dan dilewati saat ekspor.`,
+                true
+              );
+            }
+          } else if (
+            storyStepsRef.current.some((s) => s.action === 'talk' && s.dialogue?.trim())
+          ) {
+            notify(
+              'Catatan: suara otomatis browser tidak ikut terekam ke video. Rekam, unggah audio, atau buat suara AI per dialog jika perlu audio.'
+            );
+          }
         }
         const portrait = before.aspectRatio === '9:16';
         const canvas = stageRef.current!.startCapture(
@@ -1816,10 +2317,16 @@ export default function App() {
         e.preventDefault();
         handleDeleteSelectedKeyframe();
       } else if (studioMode === 'stage' && CONTINUOUS_KEYS.has(key)) {
+        const limbKeys = new Set(['q', 'e', 'j', 'l', 'z', 'c']);
         if (key !== 'shift') {
           e.preventDefault();
           const alreadyMoving = [...movementKeysRef.current].some((k) => k !== 'shift');
-          if (!alreadyMoving && !e.repeat) pushHistory(keyboardCtrlRef.current.project);
+          const isFlatLimbNoop =
+            limbKeys.has(key) &&
+            keyboardCtrlRef.current.activeCharacter.sourceType === 'flat-png';
+          if (!alreadyMoving && !e.repeat && !isFlatLimbNoop) {
+            pushHistory(keyboardCtrlRef.current.project);
+          }
         }
         movementKeysRef.current.add(key);
       }
@@ -1944,7 +2451,15 @@ export default function App() {
         canUndo={past.length > 0}
         canRedo={future.length > 0}
         isPlaying={isPlaying}
-        onPlay={() => setIsPlaying(true)}
+        onPlay={() => {
+          if (
+            !project.timeline.loop &&
+            playheadTime >= project.timeline.duration - 0.02
+          ) {
+            setPlayheadTime(0);
+          }
+          setIsPlaying(true);
+        }}
         onPause={() => setIsPlaying(false)}
         onStop={() => {
           setIsPlaying(false);
@@ -2011,9 +2526,36 @@ export default function App() {
           onUploadBackground={(file) => void handleUploadBackground(file)}
           onAddImageProp={(file) => void handleAddImageProp(file)}
           onAddTextProp={handleAddTextProp}
+          onAddBuiltinProp={handleAddBuiltinProp}
+          activeActorLabel={activeActor.label}
           onSelectProp={setActivePropId}
           onUpdateProp={handleUpdateProp}
           onDeleteProp={handleDeleteProp}
+          ttsVoices={project.ttsVoices ?? {}}
+          voiceEffects={project.voiceEffects ?? {}}
+          onTtsVoiceChange={(characterId, voice) =>
+            setProject((curr) => ({
+              ...curr,
+              ttsVoices: { ...curr.ttsVoices, [characterId]: voice },
+            }))
+          }
+          onVoiceEffectChange={(characterId, effect) =>
+            setProject((curr) => ({
+              ...curr,
+              voiceEffects: { ...curr.voiceEffects, [characterId]: effect },
+            }))
+          }
+          onPreviewCharacterVoice={(characterId, characterName) => {
+            const shortName = getShortCharName(characterName);
+            speakCharacterLine(
+              `Halo, aku ${shortName}!`,
+              characterId,
+              shortName,
+              true,
+              undefined,
+              ttsVoicesRef.current[characterId]
+            );
+          }}
         />
 
         {studioMode === 'prepare' && activeCharacter.sourceImageDataUrl ? (
@@ -2057,6 +2599,61 @@ export default function App() {
             playheadTime={playheadTime}
             timeline={project.timeline}
             isRecording={isRecording}
+            activeSubtitle={(() => {
+              if (storyStepIndex < 0) return undefined;
+              const currentStep = project.storySteps?.[storyStepIndex];
+              if (!currentStep || currentStep.action !== 'talk') return undefined;
+              const explicit = currentStep.subtitleText?.trim();
+              if (explicit) return explicit;
+              return exporting === 'story' ? currentStep.dialogue?.trim() : undefined;
+            })()}
+            storyControls={
+              storyStepIndex >= 0 && (project.storySteps?.length ?? 0) > 0 ? (
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#181B21] border border-[#E5A035]/70 shadow-sm">
+                  <span className="text-[10px] font-semibold text-[#E5A035] tabular-nums whitespace-nowrap">
+                    {storyStepIndex + 1}/{project.storySteps!.length}
+                  </span>
+                  <span className="text-[10px] text-[#E6E9EF] max-w-[130px] truncate">
+                    {project.storySteps![storyStepIndex]?.action === 'background'
+                      ? 'Latar Belakang'
+                      : project.storySteps![storyStepIndex]?.actorLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleStoryPlayToggle}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#4A90D9] hover:bg-[#5c9ee2] text-[#121418] text-[10px] font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    {isStoryPlaying ? (
+                      <>
+                        <Pause className="w-2.5 h-2.5" />
+                        <span>Jeda</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-2.5 h-2.5" />
+                        <span>Putar</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStoryNextStep}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#1F242C] hover:bg-[#2A313D] border border-[#2A303B] text-[#E6E9EF] text-[10px] font-medium cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Lanjut</span>
+                    <ChevronRight className="w-2.5 h-2.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStoryStopReset}
+                    className="p-0.5 rounded hover:bg-[#2A313D] text-[#8D96A5] hover:text-[#E6E9EF] cursor-pointer"
+                    title="Hentikan cerita"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ) : undefined
+            }
             onTransformChange={handleTransformChange}
             onPoseChange={handlePoseChange}
             onMoveBody={handleMoveBody}
@@ -2071,6 +2668,7 @@ export default function App() {
             onSelectActor={handleSelectActor}
             onSelectProp={setActivePropId}
             onMoveProp={handleMoveProp}
+            onInteractionStart={handleInteractionStart}
             onZoomChange={setZoom}
             onTimeTick={(nextTime) => {
               setPlayheadTime(nextTime);
@@ -2093,6 +2691,12 @@ export default function App() {
               setProject((curr) => ({
                 ...curr,
                 voiceEffects: { ...curr.voiceEffects, [characterId]: effect },
+              })),
+            ttsVoices: project.ttsVoices ?? {},
+            setTtsVoice: (characterId, voice) =>
+              setProject((curr) => ({
+                ...curr,
+                ttsVoices: { ...curr.ttsVoices, [characterId]: voice },
               })),
             updateStep: (stepId, patch) =>
               setProject((curr) => ({
@@ -2118,6 +2722,7 @@ export default function App() {
           onTransformChange={handleTransformChange}
           onResetTransform={handleResetTransform}
           onPoseChange={handlePoseChange}
+          onInteractionStart={handleInteractionStart}
           onSelectBone={setSelectedBoneId}
           onResetPose={handleResetPose}
           onExpressionChange={handleExpressionChange}
@@ -2145,12 +2750,20 @@ export default function App() {
             setProject((curr) => ({ ...curr, storyRawText }))
           }
           onStoryStepsChange={(storySteps) => {
-            cancelStoryTimers();
-            setIsStoryPlaying(false);
-            setStoryStepIndex(-1);
-            stopAllStorySpeaking();
+            if (storySteps.length === 0 || storyStepIndex >= storySteps.length) {
+              cancelStoryTimers();
+              storyRemainingMsRef.current = null;
+              storyTweenRef.current = null;
+              setIsStoryPlaying(false);
+              setStoryStepIndex(-1);
+              stopAllStorySpeaking();
+            }
             setProject((curr) => ({ ...curr, storySteps }));
           }}
+          storySpeed={storySpeed}
+          onStorySpeedChange={(nextSpeed) =>
+            setProject((curr) => ({ ...curr, storySpeed: nextSpeed }))
+          }
           onStoryPlayToggle={handleStoryPlayToggle}
           onStoryNextStep={handleStoryNextStep}
           onStoryStopReset={handleStoryStopReset}
@@ -2161,51 +2774,6 @@ export default function App() {
         />
         </VoiceContext.Provider>
       </div>
-
-      {/* Panel ringkas di atas panggung saat cerita sedang dimainkan */}
-      {storyStepIndex >= 0 && (project.storySteps?.length ?? 0) > 0 && (
-        <div className="fixed top-11 left-1/2 -translate-x-1/2 z-40 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#181B21]/95 border border-[#E5A035]/70 shadow-lg backdrop-blur-sm">
-          <span className="text-[10px] font-semibold text-[#E5A035] tabular-nums whitespace-nowrap">
-            {storyStepIndex + 1}/{project.storySteps!.length}
-          </span>
-          <span className="text-[10px] text-[#E6E9EF] max-w-[130px] truncate">
-            {project.storySteps![storyStepIndex]?.actorLabel}
-          </span>
-          <button
-            type="button"
-            onClick={handleStoryPlayToggle}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#4A90D9] hover:bg-[#5c9ee2] text-[#121418] text-[10px] font-semibold cursor-pointer whitespace-nowrap"
-          >
-            {isStoryPlaying ? (
-              <>
-                <Pause className="w-2.5 h-2.5" />
-                <span>Jeda</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-2.5 h-2.5" />
-                <span>Putar</span>
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={handleStoryNextStep}
-            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#1F242C] hover:bg-[#2A313D] border border-[#2A303B] text-[#E6E9EF] text-[10px] font-medium cursor-pointer whitespace-nowrap"
-          >
-            <span>Lanjut</span>
-            <ChevronRight className="w-2.5 h-2.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleStoryStopReset}
-            className="p-0.5 rounded hover:bg-[#2A313D] text-[#8D96A5] hover:text-[#E6E9EF] cursor-pointer"
-            title="Hentikan cerita"
-          >
-            <X className="w-3 h-3" />
-          </button>
-        </div>
-      )}
 
       <TimelinePanel
         clip={project.timeline}

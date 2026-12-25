@@ -10,28 +10,44 @@ import {
   Plus,
   RotateCcw,
   Scissors,
+  Search,
   Trash2,
   Type,
   Upload,
+  Volume2,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import {
   BackgroundPresetId,
+  BuiltinPropId,
   CharacterAsset,
   SceneBackground,
   StageActor,
   StageOptions,
   StageProp,
   StudioMode,
+  TtsVoiceId,
 } from '../types/puppet';
 import { getRigStatusLabel } from '../engine/skeleton';
 import {
   getBuiltinMeta,
   isBuiltinCharacterId,
 } from '../engine/characterCatalog';
-import { BACKGROUND_PRESETS } from '../engine/wayangIK';
+import {
+  BACKGROUND_CATEGORIES,
+  BACKGROUND_PRESETS,
+  type BackgroundCategory,
+} from '../engine/backgrounds';
+import {
+  BUILTIN_PROPS,
+  PROP_CATEGORIES,
+  getBuiltinPropMeta,
+  type PropCategory,
+} from '../engine/propsCatalog';
+import { VOICE_EFFECTS, type VoiceEffectId } from '../engine/voiceAudio';
+import { TTS_VOICES, getDefaultTtsVoice } from './VoiceRow';
 
 interface CharacterLibraryProps {
   characters: CharacterAsset[];
@@ -63,9 +79,16 @@ interface CharacterLibraryProps {
   onUploadBackground: (file: File) => void;
   onAddImageProp: (file: File) => void;
   onAddTextProp: (text: string) => void;
+  onAddBuiltinProp?: (builtinId: BuiltinPropId) => void;
+  activeActorLabel?: string;
   onSelectProp: (id: string | null) => void;
   onUpdateProp: (id: string, patch: Partial<StageProp>, commit?: boolean) => void;
   onDeleteProp: (id: string) => void;
+  ttsVoices?: Record<string, TtsVoiceId>;
+  voiceEffects?: Record<string, VoiceEffectId>;
+  onTtsVoiceChange?: (characterId: string, voice: TtsVoiceId) => void;
+  onVoiceEffectChange?: (characterId: string, effect: VoiceEffectId) => void;
+  onPreviewCharacterVoice?: (characterId: string, characterName: string) => void;
 }
 
 const BuiltinAvatar: React.FC<{ charId: string }> = ({ charId }) => {
@@ -205,14 +228,24 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
   onUploadBackground,
   onAddImageProp,
   onAddTextProp,
+  onAddBuiltinProp,
+  activeActorLabel,
   onSelectProp,
   onUpdateProp,
   onDeleteProp,
+  ttsVoices,
+  voiceEffects,
+  onTtsVoiceChange,
+  onVoiceEffectChange,
+  onPreviewCharacterVoice,
 }) => {
   const [sidebarTab, setSidebarTab] = useState<'karakter' | 'latar' | 'properti'>(
     'karakter'
   );
   const [charFilter, setCharFilter] = useState<'all' | 'human' | 'animal'>('all');
+  const [bgCategory, setBgCategory] = useState<BackgroundCategory>('all');
+  const [bgQuery, setBgQuery] = useState('');
+  const [propCategory, setPropCategory] = useState<PropCategory>('all');
   const fileRef = useRef<HTMLInputElement>(null);
   const sideFileRef = useRef<HTMLInputElement>(null);
   const bgFileRef = useRef<HTMLInputElement>(null);
@@ -231,6 +264,15 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
     const meta = getBuiltinMeta(char.id);
     if (!meta) return charFilter === 'human';
     return charFilter === 'human' ? meta.species === 'human' : meta.species !== 'human';
+  });
+
+  const normalizedBgQuery = bgQuery.trim().toLowerCase();
+  const visibleBackgrounds = BACKGROUND_PRESETS.filter((preset) => {
+    if (bgCategory !== 'all' && preset.category !== bgCategory) return false;
+    if (normalizedBgQuery && !preset.label.toLowerCase().includes(normalizedBgQuery)) {
+      return false;
+    }
+    return true;
   });
 
   const commitRename = () => {
@@ -480,6 +522,51 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
                       className="mt-2 pt-1.5 border-t border-[#2A303B]/70 space-y-1.5"
                       onClick={(e) => e.stopPropagation()}
                     >
+                      <div className="space-y-1 pb-1.5 border-b border-[#2A303B]/60">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="text-[#8D96A5] font-medium">Suara Tetap</span>
+                          {onPreviewCharacterVoice && (
+                            <button
+                              type="button"
+                              onClick={() => onPreviewCharacterVoice(char.id, char.name)}
+                              className="inline-flex items-center gap-0.5 text-[#4A90D9] hover:text-[#7BB6F0] cursor-pointer"
+                              title={`Tes suara ${char.name}`}
+                            >
+                              <Volume2 className="w-3 h-3" />
+                              <span>Tes</span>
+                            </button>
+                          )}
+                        </div>
+                        <select
+                          value={ttsVoices?.[char.id] ?? getDefaultTtsVoice(char.id, char.name)}
+                          onChange={(e) =>
+                            onTtsVoiceChange?.(char.id, e.target.value as TtsVoiceId)
+                          }
+                          className="w-full bg-[#121418] border border-[#2A303B] rounded text-[10px] text-[#E6E9EF] py-1 px-1.5"
+                          title="Suara AI konsisten untuk semua dialog karakter ini"
+                        >
+                          {TTS_VOICES.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={voiceEffects?.[char.id] ?? 'normal'}
+                          onChange={(e) =>
+                            onVoiceEffectChange?.(char.id, e.target.value as VoiceEffectId)
+                          }
+                          className="w-full bg-[#121418] border border-[#2A303B] rounded text-[10px] text-[#E6E9EF] py-1 px-1.5"
+                          title="Efek suara konsisten untuk semua dialog karakter ini"
+                        >
+                          {VOICE_EFFECTS.map((ef) => (
+                            <option key={ef.id} value={ef.id}>
+                              Efek: {ef.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-[#8D96A5]">Gambar Samping</span>
                         {char.sideImageDataUrl ? (
@@ -586,35 +673,74 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
 
       {/* TAB 2: LATAR BELAKANG */}
       {sidebarTab === 'latar' && (
-        <div className="flex-1 overflow-y-auto p-3 space-y-3 min-h-0">
-          <div className="text-[11px] font-medium text-[#8D96A5]">
-            Pilih Latar Panggung
+        <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5 min-h-0">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-medium text-[#8D96A5]">Latar Panggung</span>
+            <span className="text-[10px] text-[#6A7383] tabular-nums">
+              {visibleBackgrounds.length}/{BACKGROUND_PRESETS.length}
+            </span>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            {BACKGROUND_PRESETS.map((preset) => {
-              const isActive = background.preset === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onBackgroundPresetChange(preset.id)}
-                  className={`rounded-md border p-1.5 text-left transition-colors cursor-pointer ${
-                    isActive
-                      ? 'border-[#E5A035] bg-[#1F242C]'
-                      : 'border-[#2A303B] hover:border-[#4A5364] bg-[#121418]'
-                  }`}
-                >
-                  <div
-                    className="h-12 w-full rounded-sm mb-1.5"
-                    style={{ background: preset.preview }}
-                  />
-                  <div className="text-[11px] font-medium text-[#E6E9EF] truncate">
-                    {preset.label}
-                  </div>
-                </button>
-              );
-            })}
+
+          <div className="relative">
+            <Search className="w-3 h-3 text-[#6A7383] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={bgQuery}
+              onChange={(e) => setBgQuery(e.target.value)}
+              placeholder="Cari latar..."
+              className="w-full bg-[#121418] border border-[#2A303B] rounded pl-6 pr-2 py-1 text-[11px] text-[#E6E9EF] placeholder:text-[#5F6878] focus:outline-none focus:border-[#E5A035]"
+            />
           </div>
+
+          <div className="flex flex-wrap gap-1">
+            {BACKGROUND_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setBgCategory(cat.id)}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer border transition-colors ${
+                  bgCategory === cat.id
+                    ? 'bg-[#E5A035]/20 border-[#E5A035]/60 text-[#E6E9EF]'
+                    : 'bg-[#121418] border-[#2A303B] text-[#8D96A5] hover:text-[#E6E9EF]'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+
+          {visibleBackgrounds.length === 0 ? (
+            <div className="text-[11px] text-[#8D96A5] py-4 text-center">
+              Latar tidak ditemukan.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-1.5">
+              {visibleBackgrounds.map((preset) => {
+                const isActive = background.preset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onBackgroundPresetChange(preset.id)}
+                    className={`rounded-md border p-1 text-left transition-colors cursor-pointer ${
+                      isActive
+                        ? 'border-[#E5A035] bg-[#1F242C]'
+                        : 'border-[#2A303B] hover:border-[#4A5364] bg-[#121418]'
+                    }`}
+                    title={preset.label}
+                  >
+                    <div
+                      className="h-10 w-full rounded-sm mb-1"
+                      style={{ background: preset.preview }}
+                    />
+                    <div className="text-[10px] font-medium text-[#E6E9EF] truncate leading-tight">
+                      {preset.label}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="border-t border-[#2A303B] pt-3 space-y-2">
             <input
@@ -654,7 +780,52 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
 
       {/* TAB 3: PROPERTI & GAMBAR TAMBAHAN */}
       {sidebarTab === 'properti' && (
-        <div className="flex-1 overflow-y-auto p-3 space-y-3 min-h-0">
+        <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5 min-h-0">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-[#8D96A5]">Properti Kartun</span>
+              <span className="text-[10px] text-[#6A7383] tabular-nums">
+                {BUILTIN_PROPS.length}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {PROP_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setPropCategory(cat.id)}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer border transition-colors ${
+                    propCategory === cat.id
+                      ? 'bg-[#E5A035]/20 border-[#E5A035]/60 text-[#E6E9EF]'
+                      : 'bg-[#121418] border-[#2A303B] text-[#8D96A5] hover:text-[#E6E9EF]'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {BUILTIN_PROPS.filter(
+                (p) => propCategory === 'all' || p.category === propCategory
+              ).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onAddBuiltinProp?.(p.id)}
+                  className="flex items-center gap-1.5 px-1.5 py-1.5 rounded bg-[#121418] hover:bg-[#1F242C] border border-[#2A303B] hover:border-[#E5A035]/70 text-left cursor-pointer transition-colors"
+                  title={`Tambahkan ${p.label}`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm shrink-0"
+                    style={{ background: p.preview }}
+                  />
+                  <span className="text-[10px] text-[#E6E9EF] truncate">{p.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="border-t border-[#2A303B] pt-2.5 space-y-2">
           <input
             ref={propFileRef}
             type="file"
@@ -669,13 +840,13 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
           <button
             type="button"
             onClick={() => propFileRef.current?.click()}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-[#E5A035] hover:bg-[#EFB04B] text-[#121418] text-xs font-semibold cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-[#E5A035] hover:bg-[#EFB04B] text-[#121418] text-[11px] font-semibold cursor-pointer"
           >
             <ImagePlus className="w-3.5 h-3.5" />
-            <span>Tambah Gambar Properti</span>
+            <span>Unggah Gambar</span>
           </button>
 
-          <div className="space-y-1.5 border-b border-[#2A303B] pb-3">
+          <div className="space-y-1.5 border-b border-[#2A303B] pb-2.5">
             <label className="text-[11px] text-[#8D96A5] block">
               Tambah Papan Teks
             </label>
@@ -782,6 +953,58 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
               <div className="text-[11px] font-medium text-[#E6E9EF] truncate">
                 Atur: {activeProp.name}
               </div>
+              {activeProp.kind === 'builtin' && (() => {
+                const meta = getBuiltinPropMeta(activeProp.builtinId);
+                if (!meta || meta.defaultMode === 'place') return null;
+                const isAttached = activeProp.attachedToActorId === activeActorId;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isAttached) {
+                        onUpdateProp(
+                          activeProp.id,
+                          { attachedToActorId: undefined, attachMode: undefined },
+                          true
+                        );
+                      } else {
+                        onUpdateProp(
+                          activeProp.id,
+                          {
+                            attachedToActorId: activeActorId,
+                            attachMode: meta.defaultMode as 'ride' | 'sit' | 'hold',
+                          },
+                          true
+                        );
+                      }
+                    }}
+                    className={`w-full py-1 px-2 rounded text-[10px] font-medium border cursor-pointer ${
+                      isAttached
+                        ? 'bg-[#D94B4B]/15 border-[#D94B4B]/60 text-[#F5C6C6]'
+                        : 'bg-[#4A90D9]/15 border-[#4A90D9]/60 text-[#E6E9EF]'
+                    }`}
+                  >
+                    {isAttached
+                      ? `Lepas dari ${activeActorLabel ?? 'karakter'}`
+                      : `Pasang ke ${activeActorLabel ?? 'karakter'}`}
+                  </button>
+                );
+              })()}
+              {(activeProp.kind === 'text' ||
+                (activeProp.kind === 'builtin' &&
+                  getBuiltinPropMeta(activeProp.builtinId)?.supportsText)) && (
+                <div className="space-y-0.5">
+                  <label className="text-[10px] text-[#8D96A5]">Teks Banner</label>
+                  <input
+                    type="text"
+                    value={activeProp.text ?? ''}
+                    onChange={(e) =>
+                      onUpdateProp(activeProp.id, { text: e.target.value }, false)
+                    }
+                    className="w-full bg-[#121418] border border-[#2A303B] rounded px-2 py-1 text-[11px] text-[#E6E9EF] focus:outline-none focus:border-[#4A90D9]"
+                  />
+                </div>
+              )}
               <div className="space-y-0.5">
                 <div className="flex justify-between text-[11px]">
                   <span className="text-[#8D96A5]">Ukuran</span>
@@ -822,6 +1045,7 @@ export const CharacterLibrary: React.FC<CharacterLibraryProps> = ({
               </div>
             </div>
           )}
+          </div>
         </div>
       )}
 

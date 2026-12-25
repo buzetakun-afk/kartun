@@ -163,7 +163,7 @@ export const DalangControlPad: React.FC<DalangControlPadProps> = ({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#181B21]/95 hover:bg-[#232833] border border-[#2A303B] text-[10.5px] font-semibold text-[#E6E9EF] shadow-lg backdrop-blur-sm cursor-pointer"
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#181B21]/95 hover:bg-[#232833] border border-[#2A303B] text-[10.5px] font-semibold text-[#E6E9EF] shadow-lg cursor-pointer"
       >
         <Gamepad2 className="w-3 h-3 text-[#E5A035]" />
         <span>Kendali</span>
@@ -176,7 +176,7 @@ export const DalangControlPad: React.FC<DalangControlPadProps> = ({
 
   return (
     <div
-      className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 max-w-[97%] rounded-lg bg-[#181B21]/92 border border-[#2A303B] shadow-xl backdrop-blur-sm px-2 py-1.5 space-y-1"
+      className="max-w-full rounded-lg bg-[#181B21]/95 border border-[#2A303B] shadow-xl px-2 py-1.5 space-y-1"
       onPointerDown={(e) => e.stopPropagation()}
     >
       {/* Baris Atas: Karakter aktif & pemilih cepat */}

@@ -57,8 +57,10 @@ interface PuppetStageViewportProps {
   playheadTime: number;
   timeline: TimelineClip;
   isRecording: boolean;
-  onTransformChange: (transform: RootTransform, commit: boolean) => void;
-  onPoseChange: (pose: PoseMap, changedBone: BoneId, commit: boolean) => void;
+  activeSubtitle?: string;
+  storyControls?: React.ReactNode;
+  onTransformChange: (transform: RootTransform, commit: boolean, skipHistory?: boolean) => void;
+  onPoseChange: (pose: PoseMap, changedBone: BoneId, commit: boolean, skipHistory?: boolean) => void;
   onMoveBody: (dx: number, dy: number, commit: boolean) => void;
   onAdjustArm: (side: 'left' | 'right', deltaLift: number, commit: boolean) => void;
   onAdjustHead: (deltaDeg: number, commit: boolean) => void;
@@ -70,7 +72,8 @@ interface PuppetStageViewportProps {
   onSelectCharacter: (selected: boolean) => void;
   onSelectActor: (instanceId: string) => void;
   onSelectProp: (propId: string | null) => void;
-  onMoveProp: (propId: string, x: number, y: number, commit: boolean) => void;
+  onMoveProp: (propId: string, x: number, y: number, commit: boolean, skipHistory?: boolean) => void;
+  onInteractionStart?: () => void;
   onZoomChange: (zoom: number) => void;
   onTimeTick: (nextTime: number, wrapped: boolean) => void;
   onOpenPrepareRig: () => void;
@@ -153,19 +156,21 @@ export const PuppetStageViewport = React.forwardRef<
       isPlaying: callbacksRef.current.isPlaying,
       playheadTime: callbacksRef.current.playheadTime,
       timeline: callbacksRef.current.timeline,
+      activeSubtitle: callbacksRef.current.activeSubtitle,
     };
 
     const stage = new PixiPuppetStage(el, initial, {
-      onTransformChange: (t, commit) =>
-        callbacksRef.current.onTransformChange(t, commit),
-      onPoseChange: (p, bone, commit) =>
-        callbacksRef.current.onPoseChange(p, bone, commit),
+      onTransformChange: (t, commit, skipHistory) =>
+        callbacksRef.current.onTransformChange(t, commit, skipHistory),
+      onPoseChange: (p, bone, commit, skipHistory) =>
+        callbacksRef.current.onPoseChange(p, bone, commit, skipHistory),
       onSelectBone: (id) => callbacksRef.current.onSelectBone(id),
       onSelectCharacter: (sel) => callbacksRef.current.onSelectCharacter(sel),
       onSelectActor: (id) => callbacksRef.current.onSelectActor(id),
       onSelectProp: (id) => callbacksRef.current.onSelectProp(id),
-      onMoveProp: (id, x, y, commit) =>
-        callbacksRef.current.onMoveProp(id, x, y, commit),
+      onMoveProp: (id, x, y, commit, skipHistory) =>
+        callbacksRef.current.onMoveProp(id, x, y, commit, skipHistory),
+      onInteractionStart: () => callbacksRef.current.onInteractionStart?.(),
       onZoomChange: (z) => callbacksRef.current.onZoomChange(z),
       onTimeTick: (nt, wrapped) => callbacksRef.current.onTimeTick(nt, wrapped),
     });
@@ -217,6 +222,7 @@ export const PuppetStageViewport = React.forwardRef<
       isRecording: props.isRecording,
       playheadTime: props.playheadTime,
       timeline: props.timeline,
+      activeSubtitle: props.activeSubtitle,
     });
   }, [
     props.character,
@@ -243,198 +249,208 @@ export const PuppetStageViewport = React.forwardRef<
     props.isRecording,
     props.playheadTime,
     props.timeline,
+    props.activeSubtitle,
   ]);
 
   return (
-    <div className="flex-1 relative min-w-0 min-h-0 bg-[#121418] overflow-hidden">
-      {/* Bingkai video: hanya isi kanvas ini yang ikut diekspor */}
-      <div ref={areaRef} className="absolute inset-x-2 top-24 bottom-11 flex items-center justify-center">
-        <div className="relative outline outline-1 outline-[#3B4352]" style={{ width: frame.w, height: frame.h }}>
-          <div ref={hostRef} className="w-full h-full overflow-hidden" />
-          {/* Garis batas aman (tidak ikut ke video) */}
-          <div
-            aria-hidden="true"
-            className="absolute pointer-events-none border border-dashed border-white/25"
-            style={
-              portrait
-                ? { top: '10%', bottom: '20%', left: '5%', right: '14%' }
-                : { inset: '5%' }
-            }
-          />
-        </div>
-      </div>
-
-      <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1 rounded-lg bg-[#181B21]/92 border border-[#2A303B] whitespace-nowrap text-xs">
-        {(['16:9', '9:16'] as const).map((r) => (
-          <button
-            key={r}
-            type="button"
-            onClick={() => props.onAspectRatioChange(r)}
-            className={`px-2 py-0.5 rounded cursor-pointer ${
-              props.aspectRatio === r ? 'bg-[#E5A035] text-[#121418] font-semibold' : 'text-[#C8CFD9] hover:bg-[#272D37]'
-            }`}
-          >
-            {r}
-          </button>
-        ))}
-        <span className="text-[#8D96A5] pl-2">Ekspor video:</span>
-        <button
-          type="button"
-          disabled={!props.canExportStory}
-          onClick={() => props.onExportVideo('story')}
-          className="px-2 py-0.5 rounded bg-[#4A90D9] text-[#121418] font-semibold disabled:opacity-40 cursor-pointer"
-          title="Rekam cerita dari adegan pertama (susun adegan dulu)"
-        >
-          Cerita
-        </button>
-        <button
-          type="button"
-          disabled={props.timeline.keyframes.length === 0}
-          onClick={() => props.onExportVideo('timeline')}
-          className="px-2 py-0.5 rounded bg-[#1F242C] border border-[#2A303B] text-[#E6E9EF] disabled:opacity-40 cursor-pointer"
-          title="Rekam timeline dari detik 0"
-        >
-          Timeline
-        </button>
-      </div>
-
-      {stageError && (
-        <div className="absolute inset-0 z-30 bg-[#121418]/95 flex items-center justify-center p-6">
-          <div className="max-w-sm w-full rounded-xl bg-[#181B21] border border-[#2A303B] p-5 space-y-3 text-center">
-            <div className="text-sm font-semibold text-[#E6E9EF]">
-              Panggung Animasi Gagal Dimuat
+    <div className="flex-1 flex flex-col relative min-w-0 min-h-0 bg-[#121418] overflow-hidden">
+      {/* Strip Kontrol Atas: tidak pernah menimpa kanvas video */}
+      <div className="shrink-0 z-20 flex flex-col gap-1.5 px-2.5 py-1.5 bg-[#14171D] border-b border-[#2A303B]">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          {props.isRecording ? (
+            <div className="px-2 py-0.5 rounded bg-[#D94B4B] text-white text-[10px] font-semibold whitespace-nowrap">
+              Merekam Langsung
             </div>
-            <div className="text-xs text-[#8D96A5] leading-relaxed">
-              {stageError}
+          ) : (
+            <div className="px-2 py-0.5 rounded bg-[#1F242C] border border-[#2A303B] text-[10px] text-[#C8CFD9] truncate max-w-[260px]">
+              {props.actors.length > 1
+                ? `${props.actors.length} karakter · Klik untuk memilih`
+                : `${props.character.name} · ${getRigStatusLabel(props.character)}`}
             </div>
+          )}
+
+          {/* Director Bar: Kamera, Balik Arah & Mode Kontrol */}
+          <div className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-[#181B21] border border-[#2A303B] flex-wrap justify-center">
+            <span className="text-[10.5px] text-[#8D96A5] pl-0.5 pr-0.5 whitespace-nowrap">
+              Kamera
+            </span>
+            {(
+              [
+                { id: 'front', label: 'Depan' },
+                { id: 'side', label: 'Samping' },
+                { id: 'face', label: 'Wajah' },
+              ] as const
+            ).map((cam) => (
+              <button
+                key={cam.id}
+                type="button"
+                onClick={() => props.onCameraViewChange(cam.id)}
+                className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  props.cameraView === cam.id
+                    ? 'bg-[#4A90D9] text-[#121418] font-semibold'
+                    : 'text-[#C8CFD9] hover:bg-[#272D37]'
+                }`}
+              >
+                {cam.label}
+              </button>
+            ))}
+
+            <div className="h-3.5 w-px bg-[#2A303B] mx-0.5" aria-hidden="true" />
+
             <button
               type="button"
-              onClick={() => setRetryCount((c) => c + 1)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#E5A035] hover:bg-[#EFB04B] text-[#121418] text-xs font-semibold cursor-pointer"
+              onClick={props.onFlipFacing}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] text-[#E6E9EF] hover:bg-[#272D37] transition-colors cursor-pointer whitespace-nowrap"
+              title="Balik arah hadap karakter (F)"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Coba Lagi</span>
+              <FlipHorizontal2 className="w-3 h-3 text-[#E5A035]" />
+              <span>{props.facing === 1 ? 'Hadap Kanan' : 'Hadap Kiri'}</span>
+            </button>
+
+            <div className="h-3.5 w-px bg-[#2A303B] mx-0.5" aria-hidden="true" />
+
+            <div className="flex items-center rounded bg-[#121418] p-0.5">
+              <button
+                type="button"
+                onClick={() => props.onControlModeChange('wayang')}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                  props.controlMode === 'wayang'
+                    ? 'bg-[#E5A035] text-[#121418] font-semibold'
+                    : 'text-[#8D96A5] hover:text-[#E6E9EF]'
+                }`}
+              >
+                Wayang
+              </button>
+              <button
+                type="button"
+                onClick={() => props.onControlModeChange('detail')}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                  props.controlMode === 'detail'
+                    ? 'bg-[#1F242C] text-[#E6E9EF]'
+                    : 'text-[#8D96A5] hover:text-[#E6E9EF]'
+                }`}
+              >
+                Detail
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-[#181B21] border border-[#2A303B] whitespace-nowrap text-[11px]">
+            {(['16:9', '9:16'] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => props.onAspectRatioChange(r)}
+                className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                  props.aspectRatio === r ? 'bg-[#E5A035] text-[#121418] font-semibold' : 'text-[#C8CFD9] hover:bg-[#272D37]'
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+            <span className="text-[#8D96A5] pl-1.5 text-[10px]">Ekspor:</span>
+            <button
+              type="button"
+              disabled={!props.canExportStory}
+              onClick={() => props.onExportVideo('story')}
+              className="px-2 py-0.5 rounded bg-[#4A90D9] text-[#121418] font-semibold disabled:opacity-40 cursor-pointer"
+              title="Rekam cerita dari adegan pertama (susun adegan dulu)"
+            >
+              Cerita
+            </button>
+            <button
+              type="button"
+              disabled={props.timeline.keyframes.length === 0}
+              onClick={() => props.onExportVideo('timeline')}
+              className="px-2 py-0.5 rounded bg-[#1F242C] border border-[#2A303B] text-[#E6E9EF] disabled:opacity-40 cursor-pointer"
+              title="Rekam timeline dari detik 0"
+            >
+              Timeline
             </button>
           </div>
         </div>
-      )}
 
-      {/* Floating Director Bar: Kamera (Depan/Samping/Wajah), Balik Arah & Mode Kontrol */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#181B21]/92 border border-[#2A303B] shadow-lg backdrop-blur-sm">
-        <span className="text-[11px] text-[#8D96A5] pl-1 pr-0.5 whitespace-nowrap">
-          Kamera
-        </span>
-        {(
-          [
-            { id: 'front', label: 'Depan' },
-            { id: 'side', label: 'Samping' },
-            { id: 'face', label: 'Wajah' },
-          ] as const
-        ).map((cam) => (
-          <button
-            key={cam.id}
-            type="button"
-            onClick={() => props.onCameraViewChange(cam.id)}
-            className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              props.cameraView === cam.id
-                ? 'bg-[#4A90D9] text-[#121418] font-semibold'
-                : 'text-[#C8CFD9] hover:bg-[#272D37]'
-            }`}
-          >
-            {cam.label}
-          </button>
-        ))}
-
-        <div className="h-4 w-px bg-[#2A303B] mx-0.5" aria-hidden="true" />
-
-        <button
-          type="button"
-          onClick={props.onFlipFacing}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-[#E6E9EF] hover:bg-[#272D37] transition-colors cursor-pointer whitespace-nowrap"
-          title="Balik arah hadap karakter (F)"
-        >
-          <FlipHorizontal2 className="w-3 h-3 text-[#E5A035]" />
-          <span>{props.facing === 1 ? 'Hadap Kanan' : 'Hadap Kiri'}</span>
-        </button>
-
-        <div className="h-3.5 w-px bg-[#2A303B] mx-0.5" aria-hidden="true" />
-
-        <div className="flex items-center rounded bg-[#121418] p-0.5">
-          <button
-            type="button"
-            onClick={() => props.onControlModeChange('wayang')}
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer whitespace-nowrap ${
-              props.controlMode === 'wayang'
-                ? 'bg-[#E5A035] text-[#121418] font-semibold'
-                : 'text-[#8D96A5] hover:text-[#E6E9EF]'
-            }`}
-          >
-            Wayang
-          </button>
-          <button
-            type="button"
-            onClick={() => props.onControlModeChange('detail')}
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer whitespace-nowrap ${
-              props.controlMode === 'detail'
-                ? 'bg-[#1F242C] text-[#E6E9EF]'
-                : 'text-[#8D96A5] hover:text-[#E6E9EF]'
-            }`}
-          >
-            Detail
-          </button>
-        </div>
+        {(props.character.sourceType === 'flat-png' || props.storyControls) && (
+          <div className="flex items-center justify-center gap-2 flex-wrap">
+            {props.storyControls}
+            {props.character.sourceType === 'flat-png' && (
+              <div className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#181B21] border border-[#E5A035]/50 text-[11px] text-[#E6E9EF]">
+                <span className="text-[#C8CFD9]">PNG tunggal belum di-rig</span>
+                <button
+                  type="button"
+                  onClick={props.onOpenPrepareRig}
+                  className="text-[#E5A035] hover:text-[#F2BD62] font-semibold cursor-pointer"
+                >
+                  Siapkan Rig
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Rekaman & status karakter */}
-      {props.isRecording && (
-        <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-[#D94B4B] text-white text-[10px] font-semibold pointer-events-none">
-          Merekam Langsung
+      {/* Bingkai video: hanya isi kanvas ini yang ikut diekspor */}
+      <div className="flex-1 relative min-h-0 flex items-center justify-center p-2">
+        <div ref={areaRef} className="w-full h-full flex items-center justify-center">
+          <div className="relative outline outline-1 outline-[#3B4352]" style={{ width: frame.w, height: frame.h }}>
+            <div ref={hostRef} className="w-full h-full overflow-hidden" />
+            {/* Garis batas aman (tidak ikut ke video) */}
+            <div
+              aria-hidden="true"
+              className="absolute pointer-events-none border border-dashed border-white/25"
+              style={
+                portrait
+                  ? { top: '10%', bottom: '20%', left: '5%', right: '14%' }
+                  : { inset: '5%' }
+              }
+            />
+          </div>
         </div>
-      )}
 
-      {/* Penanda jujur PNG datar belum di-rig */}
-      {props.character.sourceType === 'flat-png' && (
-        <div className="absolute top-3 right-3 flex items-center gap-2 px-3 py-1.5 rounded-md bg-[#181B21]/95 border border-[#E5A035]/50 text-xs text-[#E6E9EF]">
-          <span className="text-[#C8CFD9]">PNG tunggal belum di-rig</span>
-          <button
-            type="button"
-            onClick={props.onOpenPrepareRig}
-            className="text-[#E5A035] hover:text-[#F2BD62] font-semibold cursor-pointer"
-          >
-            Siapkan Rig
-          </button>
-        </div>
-      )}
+        {stageError && (
+          <div className="absolute inset-0 z-30 bg-[#121418]/95 flex items-center justify-center p-6">
+            <div className="max-w-sm w-full rounded-xl bg-[#181B21] border border-[#2A303B] p-5 space-y-3 text-center">
+              <div className="text-sm font-semibold text-[#E6E9EF]">
+                Panggung Animasi Gagal Dimuat
+              </div>
+              <div className="text-xs text-[#8D96A5] leading-relaxed">
+                {stageError}
+              </div>
+              <button
+                type="button"
+                onClick={() => setRetryCount((c) => c + 1)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#E5A035] hover:bg-[#EFB04B] text-[#121418] text-xs font-semibold cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Coba Lagi</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
-      {/* Kontrol Tombol Dalang Mudah (1 Klik & Multi-Karakter) */}
-      <DalangControlPad
-        disabled={props.character.sourceType === 'flat-png'}
-        actors={props.actors}
-        activeActorId={props.activeActorId}
-        activeActorLabel={props.activeActorLabel}
-        movement={props.movement}
-        bones={props.character.rig.bones}
-        transform={props.transform}
-        pose={props.pose}
-        onSelectActor={props.onSelectActor}
-        onMovementChange={props.onMovementChange}
-        onMoveBody={props.onMoveBody}
-        onAdjustArm={props.onAdjustArm}
-        onAdjustHead={props.onAdjustHead}
-        onCenterHead={props.onCenterHead}
-        onResetTransform={props.onResetTransform}
-        onResetPose={props.onResetPose}
-        onFlipFacing={props.onFlipFacing}
-      />
-
-      {/* Info ringkas kiri atas */}
-      {!props.isRecording && (
-        <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-[#121418]/75 text-[10px] text-[#E6E9EF]/90 pointer-events-none backdrop-blur-xs">
-          {props.actors.length > 1
-            ? `${props.actors.length} karakter di panggung · Klik karakter untuk memilih`
-            : `${props.character.name} · ${getRigStatusLabel(props.character)}`}
-        </div>
-      )}
+      {/* Kontrol Tombol Dalang Mudah (Dock Bawah, tidak menutup kaki karakter) */}
+      <div className="shrink-0 z-20 px-2 pb-1.5 pt-0.5 flex justify-center">
+        <DalangControlPad
+          disabled={props.character.sourceType === 'flat-png'}
+          actors={props.actors}
+          activeActorId={props.activeActorId}
+          activeActorLabel={props.activeActorLabel}
+          movement={props.movement}
+          bones={props.character.rig.bones}
+          transform={props.transform}
+          pose={props.pose}
+          onSelectActor={props.onSelectActor}
+          onMovementChange={props.onMovementChange}
+          onMoveBody={props.onMoveBody}
+          onAdjustArm={props.onAdjustArm}
+          onAdjustHead={props.onAdjustHead}
+          onCenterHead={props.onCenterHead}
+          onResetTransform={props.onResetTransform}
+          onResetPose={props.onResetPose}
+          onFlipFacing={props.onFlipFacing}
+        />
+      </div>
     </div>
   );
 });

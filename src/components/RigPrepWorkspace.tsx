@@ -77,6 +77,9 @@ export const RigPrepWorkspace: React.FC<RigPrepWorkspaceProps> = ({
     h: character.naturalHeight || 700,
   });
   const containerRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const slicesRef = useRef<DraftSliceMap | null>(null);
+  slicesRef.current = slices;
   const [displayScale, setDisplayScale] = useState(1);
   const dragRef = useRef<DragKind | null>(null);
 
@@ -119,7 +122,7 @@ export const RigPrepWorkspace: React.FC<RigPrepWorkspaceProps> = ({
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const drag = dragRef.current;
-      if (!drag || !slices) return;
+      if (!drag || !slicesRef.current) return;
 
       if (drag.type === 'move') {
         const dx = (e.clientX - drag.startX) / displayScale;
@@ -166,7 +169,7 @@ export const RigPrepWorkspace: React.FC<RigPrepWorkspaceProps> = ({
           };
         });
       } else if (drag.type === 'pin') {
-        const boxEl = document.getElementById('rig-prep-image-frame');
+        const boxEl = frameRef.current;
         if (!boxEl) return;
         const rect = boxEl.getBoundingClientRect();
         const imgX = (e.clientX - rect.left) / displayScale;
@@ -194,7 +197,7 @@ export const RigPrepWorkspace: React.FC<RigPrepWorkspaceProps> = ({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, [displayScale, imgSize, slices]);
+  }, [displayScale, imgSize]);
 
   const handleAutoSuggest = async () => {
     if (!character.sourceImageDataUrl) return;
@@ -231,6 +234,20 @@ export const RigPrepWorkspace: React.FC<RigPrepWorkspaceProps> = ({
   };
 
   const activeSlice = slices?.[selectedBone];
+  const blockedParents = new Set<BoneId>([selectedBone]);
+  if (slices) {
+    let added = true;
+    while (added) {
+      added = false;
+      for (const id of BONE_IDS) {
+        const pid = slices[id]?.parentId;
+        if (pid && blockedParents.has(pid) && !blockedParents.has(id)) {
+          blockedParents.add(id);
+          added = true;
+        }
+      }
+    }
+  }
 
   return (
     <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#121418]">
@@ -291,7 +308,7 @@ export const RigPrepWorkspace: React.FC<RigPrepWorkspaceProps> = ({
         >
           {character.sourceImageDataUrl && slices && (
             <div
-              id="rig-prep-image-frame"
+              ref={frameRef}
               className="relative shadow-2xl border border-[#2A303B]"
               style={{
                 width: `${imgSize.w * displayScale}px`,
@@ -532,7 +549,7 @@ export const RigPrepWorkspace: React.FC<RigPrepWorkspaceProps> = ({
                     }
                     className="w-full bg-[#121418] border border-[#2A303B] rounded px-2 py-1 text-xs text-[#E6E9EF] focus:outline-none focus:border-[#4A90D9]"
                   >
-                    {BONE_IDS.filter((id) => id !== selectedBone).map((id) => (
+                    {BONE_IDS.filter((id) => !blockedParents.has(id)).map((id) => (
                       <option key={id} value={id}>
                         {BONE_LABELS.get(id)}
                       </option>

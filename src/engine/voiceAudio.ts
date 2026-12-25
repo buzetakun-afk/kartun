@@ -59,7 +59,12 @@ export function stopClip(): void {
   active = null;
 }
 
-export function playClip(dataUrl: string, effect: VoiceEffectId = 'normal', audible = true): void {
+export function playClip(
+  dataUrl: string,
+  effect: VoiceEffectId = 'normal',
+  audible = true,
+  speed = 1
+): void {
   stopClip();
   const mine = token;
   const start = (buffer: AudioBuffer) => {
@@ -68,8 +73,10 @@ export function playClip(dataUrl: string, effect: VoiceEffectId = 'normal', audi
     speakers.gain.value = audible ? 1 : 0;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.playbackRate.value = effectRate(effect);
+    const safeSpeed = Number.isFinite(speed) ? Math.max(0.5, Math.min(3, speed)) : 1;
+    source.playbackRate.value = effectRate(effect) * safeSpeed;
     const extras: OscillatorNode[] = [];
+    const nodesToDisconnect: AudioNode[] = [];
     let out: AudioNode = source;
 
     if (effect === 'robot' || effect === 'kakek') {
@@ -82,6 +89,7 @@ export function playClip(dataUrl: string, effect: VoiceEffectId = 'normal', audi
       osc.connect(depth).connect(gain.gain);
       osc.start();
       extras.push(osc);
+      nodesToDisconnect.push(osc, depth, gain);
       out.connect(gain);
       out = gain;
     }
@@ -89,6 +97,7 @@ export function playClip(dataUrl: string, effect: VoiceEffectId = 'normal', audi
       const low = ctx.createBiquadFilter();
       low.type = 'lowpass';
       low.frequency.value = 1800;
+      nodesToDisconnect.push(low);
       out.connect(low);
       out = low;
     }
@@ -100,21 +109,48 @@ export function playClip(dataUrl: string, effect: VoiceEffectId = 'normal', audi
       out.connect(delay);
       delay.connect(feedback).connect(delay);
       delay.connect(master);
+      nodesToDisconnect.push(delay, feedback);
     }
     out.connect(master);
+    nodesToDisconnect.push(source);
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      extras.forEach((o) => {
+        try {
+          o.stop();
+        } catch {
+          // sudah berhenti
+        }
+      });
+      nodesToDisconnect.forEach((n) => {
+        try {
+          n.disconnect();
+        } catch {
+          // sudah terputus
+        }
+      });
+      if (mine === token) {
+        active = null;
+      }
+    };
+
     source.start();
     active = {
       stop: () => {
         try {
           source.stop();
-          extras.forEach((o) => o.stop());
         } catch {
           // sudah berhenti
         }
-        out.disconnect();
+        cleanup();
       },
     };
-    source.onended = () => extras.forEach((o) => o.stop());
+    source.onended = () => {
+      cleanup();
+    };
   };
 
   const cached = cache.get(dataUrl);

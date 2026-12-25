@@ -28,7 +28,9 @@ export function startVideoRecorder(
   const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported(m));
   const stream = canvas.captureStream(30);
   audio?.getAudioTracks().forEach((track) => stream.addTrack(track));
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8_000_000 });
+  const options: MediaRecorderOptions = { videoBitsPerSecond: 8_000_000 };
+  if (mimeType) options.mimeType = mimeType;
+  const recorder = new MediaRecorder(stream, options);
   const chunks: Blob[] = [];
   recorder.ondataavailable = (e) => {
     if (e.data.size > 0) chunks.push(e.data);

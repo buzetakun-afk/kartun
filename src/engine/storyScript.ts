@@ -1,10 +1,13 @@
 import {
+  BackgroundPresetId,
   CharacterAsset,
   ExpressionId,
   MovementId,
   StoryActionType,
   StoryStep,
 } from '../types/puppet';
+import { BACKGROUND_PRESETS } from './backgrounds';
+import { getBuiltinPropMeta, matchBuiltinProp } from './propsCatalog';
 
 export const DEFAULT_SAMPLE_STORY = `Budi mendekati Sapi Moli
 Budi: "Halo Sapi Moli, sedang apa di sini?"
@@ -25,6 +28,9 @@ export const STORY_ACTION_OPTIONS: Array<{ id: StoryActionType; label: string }>
   { id: 'move-left', label: 'Geser ke kiri' },
   { id: 'move-right', label: 'Geser ke kanan' },
   { id: 'center', label: 'Ke tengah panggung' },
+  { id: 'background', label: 'Ganti latar belakang' },
+  { id: 'prop-use', label: 'Pakai / kendarai properti' },
+  { id: 'prop-leave', label: 'Turun / lepas properti' },
 ];
 
 export function makeStoryStepId(): string {
@@ -36,33 +42,44 @@ export function getShortCharacterName(name: string): string {
   return base || name;
 }
 
+export const STORY_SPEED_PRESETS = [0.75, 1, 1.25, 1.5, 2] as const;
+
 export function estimateDialogueDuration(text: string): number {
   const words = text
     .trim()
     .split(/\s+/)
     .filter(Boolean).length;
-  const raw = 1.45 + words * 0.42;
-  return Number(Math.max(1.8, Math.min(7.5, raw)).toFixed(1));
+  const raw = 0.95 + words * 0.3;
+  return Number(Math.max(1.1, Math.min(5.5, raw)).toFixed(1));
 }
 
-export function estimateStepDuration(step: Pick<StoryStep, 'action' | 'dialogue' | 'movement'>): number {
+export function estimateStepDuration(step: Pick<StoryStep, 'action' | 'dialogue' | 'movement' | 'propAction'>): number {
   if (step.action === 'talk' && step.dialogue) {
     return estimateDialogueDuration(step.dialogue);
   }
   if (step.action === 'approach' || step.action === 'away') {
-    return 2.0;
+    return 1.3;
   }
   if (step.action === 'move-left' || step.action === 'move-right' || step.action === 'center') {
-    return 1.6;
+    return 1.1;
   }
   if (step.action === 'face') {
-    return 0.9;
+    return 0.6;
   }
   if (step.action === 'action') {
-    if (step.movement === 'idle' || step.movement === 'stop') return 1.2;
-    return 2.0;
+    if (step.movement === 'idle' || step.movement === 'stop') return 0.8;
+    return 1.3;
   }
-  return 1.5;
+  if (step.action === 'background') {
+    return 0.6;
+  }
+  if (step.action === 'prop-use') {
+    return step.propAction === 'ride' ? 1.5 : 0.9;
+  }
+  if (step.action === 'prop-leave') {
+    return 0.8;
+  }
+  return 1.0;
 }
 
 function normalizeToken(s: string): string {
@@ -157,7 +174,7 @@ const MOVEMENT_KEYWORDS: Array<{ id: MovementId; words: string[] }> = [
   { id: 'stomp', words: ['menghentakkan kaki', 'hentak kaki', 'mengentakkan kaki'] },
   { id: 'cheer', words: ['bersorak', 'sorak', 'hore', 'berseru gembira'] },
   { id: 'sneak', words: ['mengendap', 'mengendap endap', 'berjingkat', 'mengendap-endap'] },
-  { id: 'punch', words: ['memukul', 'meninju', 'pukul', 'meninju'] },
+  { id: 'punch', words: ['memukul', 'meninju', 'pukul'] },
   { id: 'kick', words: ['menendang', 'tendang'] },
 ];
 
@@ -184,6 +201,38 @@ const EXPRESSION_KEYWORDS: Array<{ id: ExpressionId; words: string[] }> = [
   { id: 'talking', words: ['berbicara', 'bicara', 'menjawab', 'jawab', 'ngomong', 'berkata', 'bilang'] },
 ];
 
+const BACKGROUND_KEYWORDS: Array<{ id: Exclude<BackgroundPresetId, 'custom'>; words: string[] }> = [
+  { id: 'depan_rumah', words: ['di depan rumah', 'depan rumah', 'halaman rumah', 'teras rumah', 'di teras', 'teras'] },
+  { id: 'ruang_tamu', words: ['di ruang tamu', 'ruang tamu'] },
+  { id: 'room', words: ['di kamar tidur', 'kamar tidur', 'di dalam kamar', 'di kamar', 'kamar'] },
+  { id: 'dalam_rumah', words: ['di dalam rumah', 'dalam rumah', 'masuk rumah', 'lorong rumah', 'di rumah'] },
+  { id: 'dapur', words: ['di dapur', 'dapur'] },
+  { id: 'kantor', words: ['di ruang kerja', 'ruang kerja', 'di kantor', 'kantor'] },
+  { id: 'pinggir_jalan', words: ['di pinggir jalan', 'pinggir jalan', 'tepi jalan', 'di trotoar', 'trotoar', 'di jalanan', 'jalan raya', 'di jalan'] },
+  { id: 'pasar', words: ['pasar tradisional', 'di pasar', 'pasar'] },
+  { id: 'warung', words: ['di warung makan', 'warung makan', 'di warung', 'warung', 'di kedai', 'kedai'] },
+  { id: 'halaman_sekolah', words: ['di halaman sekolah', 'halaman sekolah', 'lapangan sekolah', 'upacara'] },
+  { id: 'kelas', words: ['di kelas sekolah', 'kelas sekolah', 'di ruang kelas', 'ruang kelas', 'di kelas', 'di sekolah', 'sekolah'] },
+  { id: 'taman_kota', words: ['di taman kota', 'taman kota', 'di taman', 'taman'] },
+  { id: 'sawah', words: ['di sawah', 'sawah', 'pedesaan', 'di desa', 'desa', 'di kebun', 'kebun'] },
+  { id: 'pantai', words: ['di pantai', 'pantai', 'di laut', 'pesisir'] },
+  { id: 'hutan', words: ['di hutan tropis', 'hutan tropis', 'di hutan', 'hutan', 'rimba'] },
+  { id: 'kelir', words: ['kelir wayang', 'panggung wayang', 'kelir', 'wayang'] },
+  { id: 'night', words: ['malam berbintang', 'di malam hari', 'malam hari', 'suasana malam', 'malam', 'gelap gulita'] },
+  { id: 'sky', words: ['langit siang', 'di siang hari', 'siang hari', 'siang', 'di pagi hari', 'pagi hari', 'pagi', 'padang rumput', 'di luar rumah', 'di luar'] },
+  { id: 'studio', words: ['studio gelap', 'latar studio', 'studio'] },
+];
+
+export function matchBackgroundPreset(text: string): Exclude<BackgroundPresetId, 'custom'> | undefined {
+  return matchKeyword(text, BACKGROUND_KEYWORDS);
+}
+
+export function getBackgroundLabel(preset?: BackgroundPresetId): string {
+  if (!preset) return '';
+  if (preset === 'custom') return 'Latar Kustom';
+  return BACKGROUND_PRESETS.find((b) => b.id === preset)?.label ?? preset;
+}
+
 function matchKeyword<T extends string>(
   text: string,
   table: Array<{ id: T; words: string[] }>
@@ -192,7 +241,7 @@ function matchKeyword<T extends string>(
   const negation = /(?:^|\s)(?:tidak|tak|bukan|belum|jangan|tanpa)\s+$/i;
   for (const row of table) {
     for (const w of row.words) {
-      const escaped = w.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
+      const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
       const match = re.exec(lower);
       if (match) {
@@ -296,6 +345,26 @@ export function parseStoryScript(
     const clean = clause.replace(/^[-*•\d.)\s]+/, '').trim();
     if (!clean) continue;
 
+    // 0. Explicit background directive: "latar: malam", "lokasi: depan rumah", "tempat: pantai"
+    const bgDirectiveMatch = clean.match(/^(?:latar|background|lokasi|tempat|suasana)\s*[:=-]\s*(.+)$/i);
+    if (bgDirectiveMatch) {
+      const targetBg = matchBackgroundPreset(bgDirectiveMatch[1]);
+      if (targetBg) {
+        steps.push({
+          id: makeStoryStepId(),
+          actorCharacterId: (lastActor ?? fallbackCandidate).char.id,
+          actorLabel: (lastActor ?? fallbackCandidate).shortName,
+          action: 'background',
+          backgroundPreset: targetBg,
+          durationSec: 0.6,
+          autoDuration: true,
+          rawText: clean,
+          recognized: true,
+        });
+        continue;
+      }
+    }
+
     // 1. Check explicit dialogue with colon: Budi: "Halo!" or Budi berkata: Halo!
     const colonIdx = clean.indexOf(':');
     const quoteMatch = clean.match(/["“]([^"”]+)["”]/);
@@ -313,6 +382,7 @@ export function parseStoryScript(
           speakerMentions[1]?.candidate ??
           (lastActor && lastActor.char.id !== actor.char.id ? lastActor : lastTarget ?? undefined);
         const expr = matchKeyword(speakerPart, EXPRESSION_KEYWORDS);
+        const bgPreset = matchBackgroundPreset(speakerPart);
         const step: StoryStep = {
           id: makeStoryStepId(),
           actorCharacterId: actor.char.id,
@@ -324,6 +394,7 @@ export function parseStoryScript(
             target && target.char.id !== actor.char.id ? target.shortName : undefined,
           expression: expr ?? 'talking',
           movement: matchKeyword(speakerPart, MOVEMENT_KEYWORDS),
+          backgroundPreset: bgPreset,
           dialogue: speechPart,
           durationSec: estimateDialogueDuration(speechPart),
           autoDuration: true,
@@ -339,12 +410,40 @@ export function parseStoryScript(
       }
     }
 
-    // 2. Check quoted speech without colon: Budi menjawab "Moo!"
+    // 2. Check quoted banner/spanduk text BEFORE treating quotes as spoken dialogue:
+    // e.g. Budi membawa banner demo "Hidup Rakyat!"
     if (quoteMatch && quoteMatch[1].trim().length > 0) {
-      const dialogue = quoteMatch[1].trim();
       const outside = clean.replace(quoteMatch[0], ' ').trim();
+      const matchedProp = matchBuiltinProp(outside);
       const mentions = findAllCharacterMentions(outside, candidates);
       const actor: CharCandidate = mentions[0]?.candidate ?? lastActor ?? fallbackCandidate;
+      const isHoldTextVerb =
+        /\b(membawa|bawa|memegang|pegang|mengangkat|angkat|mengacungkan|acungkan|memasang|pasang|taruh|meletakkan|ada|munculkan)\b/i.test(
+          outside
+        );
+      if (matchedProp && matchedProp.supportsText && isHoldTextVerb) {
+        steps.push({
+          id: makeStoryStepId(),
+          actorCharacterId: actor.char.id,
+          actorLabel: actor.shortName,
+          action: 'prop-use',
+          propId: matchedProp.id,
+          propAction: matchedProp.defaultMode === 'hold' ? 'hold' : 'place',
+          propText: quoteMatch[1].trim(),
+          expression: matchKeyword(outside, EXPRESSION_KEYWORDS),
+          movement: matchKeyword(outside, MOVEMENT_KEYWORDS),
+          backgroundPreset: matchBackgroundPreset(outside),
+          durationSec: 1.2,
+          autoDuration: true,
+          rawText: clean,
+          recognized: true,
+        });
+        lastActor = actor;
+        continue;
+      }
+
+      // Otherwise treat as quoted speech without colon: Budi menjawab "Moo!"
+      const dialogue = quoteMatch[1].trim();
       const target: CharCandidate | undefined =
         mentions[1]?.candidate ??
         (lastActor && lastActor.char.id !== actor.char.id ? lastActor : lastTarget ?? undefined);
@@ -359,6 +458,7 @@ export function parseStoryScript(
           target && target.char.id !== actor.char.id ? target.shortName : undefined,
         expression: matchKeyword(outside, EXPRESSION_KEYWORDS) ?? 'talking',
         movement: matchKeyword(outside, MOVEMENT_KEYWORDS),
+        backgroundPreset: matchBackgroundPreset(outside),
         dialogue,
         durationSec: estimateDialogueDuration(dialogue),
         autoDuration: true,
@@ -410,6 +510,104 @@ export function parseStoryScript(
     const isCenter = /\b(ke tengah|tengah panggung)\b/i.test(lower);
     const movement = matchKeyword(lower, MOVEMENT_KEYWORDS);
     const expression = matchKeyword(lower, EXPRESSION_KEYWORDS);
+    const bgPreset = matchBackgroundPreset(lower);
+    const matchedProp = matchBuiltinProp(lower);
+    const enterFrom: 'left' | 'right' | undefined = /\bdari kanan\b/i.test(lower)
+      ? 'right'
+      : /\bdari kiri\b/i.test(lower)
+      ? 'left'
+      : undefined;
+
+    // 3a. Built-in prop leave/drop/dismount: "turun dari sepeda motor", "berdiri dari kursi", "taruh pedang"
+    const isPropLeave =
+      /\b(turun dari|turun|keluar dari|berdiri dari|bangun dari|menaruh|taruh|meletakkan|letakkan|melepas|lepas|membuang|buang|simpan)\b/i.test(
+        lower
+      );
+    if (isPropLeave && (matchedProp || /\b(turun dari|keluar dari|berdiri dari|bangun dari)\b/i.test(lower))) {
+      steps.push({
+        id: makeStoryStepId(),
+        actorCharacterId: actor.char.id,
+        actorLabel: actor.shortName,
+        action: 'prop-leave',
+        propId: matchedProp?.id,
+        propAction: 'drop',
+        expression,
+        backgroundPreset: bgPreset,
+        durationSec: 0.8,
+        autoDuration: true,
+        rawText: clean,
+        recognized: true,
+      });
+      lastActor = actor;
+      continue;
+    }
+
+    // 3b. Built-in prop use/ride/sit/hold/place: "Budi datang mengendarai sepeda motor", "Budi duduk di kursi", "Budi memegang pedang"
+    const isPropRide =
+      /\b(mengendarai|kendarai|naik|menunggang|menyetir|nyetir|membawa|bawa|datang naik|datang mengendarai|masuk naik|masuk mengendarai|pergi naik|pergi mengendarai)\b/i.test(
+        lower
+      );
+    const isPropSit = /\b(duduk di|duduk atas|duduk)\b/i.test(lower);
+    const isPropHold =
+      /\b(memegang|pegang|membawa|bawa|mengangkat|angkat|mengacungkan|acungkan|pakai|memakai|mengambil|ambil)\b/i.test(
+        lower
+      );
+    const isPropPlace = /\b(munculkan|tampilkan|taruh|letakkan|ada)\b/i.test(lower);
+    if (matchedProp && (isPropRide || isPropSit || isPropHold || isPropPlace || !expression)) {
+      const propAction: 'ride' | 'sit' | 'hold' | 'place' =
+        matchedProp.defaultMode === 'ride' && (isPropRide || isPropSit || !isPropPlace)
+          ? 'ride'
+          : matchedProp.defaultMode === 'sit' && (isPropSit || isPropRide || !isPropPlace)
+          ? 'sit'
+          : matchedProp.defaultMode === 'hold' && (isPropHold || isPropRide || !isPropPlace)
+          ? 'hold'
+          : 'place';
+      steps.push({
+        id: makeStoryStepId(),
+        actorCharacterId: actor.char.id,
+        actorLabel: actor.shortName,
+        action: 'prop-use',
+        propId: matchedProp.id,
+        propAction,
+        propText: matchedProp.supportsText ? matchedProp.defaultText : undefined,
+        enterFrom,
+        expression,
+        movement: propAction === 'hold' ? movement : undefined,
+        backgroundPreset: bgPreset,
+        durationSec: propAction === 'ride' ? 1.5 : 0.9,
+        autoDuration: true,
+        rawText: clean,
+        recognized: true,
+      });
+      lastActor = actor;
+      continue;
+    }
+
+    if (
+      bgPreset &&
+      !isApproach &&
+      !isAway &&
+      !isFace &&
+      !isMoveLeft &&
+      !isMoveRight &&
+      !isCenter &&
+      !movement &&
+      !expression
+    ) {
+      const bgActor = mentions[0]?.candidate ?? lastActor ?? fallbackCandidate;
+      steps.push({
+        id: makeStoryStepId(),
+        actorCharacterId: bgActor.char.id,
+        actorLabel: bgActor.shortName,
+        action: 'background',
+        backgroundPreset: bgPreset,
+        durationSec: 0.6,
+        autoDuration: true,
+        rawText: clean,
+        recognized: true,
+      });
+      continue;
+    }
 
     if (isApproach && (explicitTarget || fallbackTarget)) {
       const target = explicitTarget ?? fallbackTarget!;
@@ -422,7 +620,8 @@ export function parseStoryScript(
         targetLabel: target.shortName,
         movement: movement === 'run' ? 'run' : 'walk',
         expression,
-        durationSec: movement === 'run' ? 1.4 : 2.0,
+        backgroundPreset: bgPreset,
+        durationSec: movement === 'run' ? 0.9 : 1.3,
         autoDuration: true,
         rawText: clean,
         recognized: true,
@@ -443,7 +642,8 @@ export function parseStoryScript(
         targetLabel: target.shortName,
         movement: movement === 'run' ? 'run' : 'walk',
         expression,
-        durationSec: 2.0,
+        backgroundPreset: bgPreset,
+        durationSec: 1.3,
         autoDuration: true,
         rawText: clean,
         recognized: true,
@@ -463,7 +663,8 @@ export function parseStoryScript(
         targetCharacterId: target.char.id,
         targetLabel: target.shortName,
         expression,
-        durationSec: 0.9,
+        backgroundPreset: bgPreset,
+        durationSec: 0.6,
         autoDuration: true,
         rawText: clean,
         recognized: true,
@@ -486,7 +687,8 @@ export function parseStoryScript(
         action,
         movement: movement ?? 'walk',
         expression,
-        durationSec: 1.6,
+        backgroundPreset: bgPreset,
+        durationSec: 1.1,
         autoDuration: true,
         rawText: clean,
         recognized: true,
@@ -514,6 +716,7 @@ export function parseStoryScript(
         targetCharacterId: target?.char.id,
         targetLabel: target?.shortName,
         expression: 'talking',
+        backgroundPreset: bgPreset,
         dialogue: defaultLine,
         durationSec: estimateDialogueDuration(defaultLine),
         autoDuration: true,
@@ -535,6 +738,7 @@ export function parseStoryScript(
         targetLabel: explicitTarget?.shortName,
         movement,
         expression,
+        backgroundPreset: bgPreset,
         durationSec: estimateStepDuration({ action: 'action', movement }),
         autoDuration: true,
         rawText: clean,
@@ -551,7 +755,8 @@ export function parseStoryScript(
         actorLabel: actor.shortName,
         action: 'expression',
         expression,
-        durationSec: 1.6,
+        backgroundPreset: bgPreset,
+        durationSec: 1.0,
         autoDuration: true,
         rawText: clean,
         recognized: true,
@@ -567,7 +772,7 @@ export function parseStoryScript(
       actorLabel: actor.shortName,
       action: 'action',
       movement: 'idle',
-      durationSec: 1.5,
+      durationSec: 1.0,
       autoDuration: true,
       rawText: clean,
       recognized: false,
@@ -607,32 +812,61 @@ const EXPRESSION_LABEL: Record<ExpressionId, string> = {
 };
 
 export function formatStoryStepSummary(step: StoryStep): string {
+  const bgSuffix =
+    step.action !== 'background' && step.backgroundPreset
+      ? ` · Latar: ${getBackgroundLabel(step.backgroundPreset)}`
+      : '';
   switch (step.action) {
+    case 'background':
+      return `Latar: ${getBackgroundLabel(step.backgroundPreset) || 'Berubah'}`;
+    case 'prop-use': {
+      const label = getBuiltinPropMeta(step.propId)?.label ?? 'Properti';
+      const verb =
+        step.propAction === 'ride'
+          ? 'Mengendarai'
+          : step.propAction === 'sit'
+          ? 'Duduk di'
+          : step.propAction === 'hold'
+          ? 'Membawa'
+          : 'Memunculkan';
+      const extra = step.propText ? ` "${step.propText}"` : '';
+      const dir =
+        step.enterFrom === 'right'
+          ? ' (dari kanan)'
+          : step.enterFrom === 'left'
+          ? ' (dari kiri)'
+          : '';
+      return `${verb} ${label}${extra}${dir}${bgSuffix}`;
+    }
+    case 'prop-leave': {
+      const label = getBuiltinPropMeta(step.propId)?.label;
+      return label ? `Turun / lepas ${label}${bgSuffix}` : `Turun / lepas properti${bgSuffix}`;
+    }
     case 'talk': {
       const details = [
         step.expression && step.expression !== 'talking' ? EXPRESSION_LABEL[step.expression] : '',
         step.movement && step.movement !== 'idle' ? MOVEMENT_LABEL[step.movement] : '',
       ].filter(Boolean);
-      return `${step.dialogue ? `\"${step.dialogue}\"` : 'Berbicara'}${details.length ? ` · ${details.join(' + ')}` : ''}`;
+      return `${step.dialogue ? `\"${step.dialogue}\"` : 'Berbicara'}${details.length ? ` · ${details.join(' + ')}` : ''}${bgSuffix}`;
     }
     case 'approach':
-      return `Mendekati ${step.targetLabel ?? 'lawan bicara'}`;
+      return `Mendekati ${step.targetLabel ?? 'lawan bicara'}${bgSuffix}`;
     case 'away':
-      return `Menjauhi ${step.targetLabel ?? 'lawan bicara'}`;
+      return `Menjauhi ${step.targetLabel ?? 'lawan bicara'}${bgSuffix}`;
     case 'face':
-      return `Menghadap ${step.targetLabel ?? 'lawan bicara'}`;
+      return `Menghadap ${step.targetLabel ?? 'lawan bicara'}${bgSuffix}`;
     case 'move-left':
-      return 'Bergeser ke kiri';
+      return `Bergeser ke kiri${bgSuffix}`;
     case 'move-right':
-      return 'Bergeser ke kanan';
+      return `Bergeser ke kanan${bgSuffix}`;
     case 'center':
-      return 'Ke tengah panggung';
+      return `Ke tengah panggung${bgSuffix}`;
     case 'action': {
       const m = step.movement ? MOVEMENT_LABEL[step.movement] : 'Aksi';
       const e = step.expression ? ` (${EXPRESSION_LABEL[step.expression]})` : '';
-      return `${m}${e}`;
+      return `${m}${e}${bgSuffix}`;
     }
     case 'expression':
-      return `Ekspresi: ${step.expression ? EXPRESSION_LABEL[step.expression] : 'Normal'}`;
+      return `Ekspresi: ${step.expression ? EXPRESSION_LABEL[step.expression] : 'Normal'}${bgSuffix}`;
   }
 }

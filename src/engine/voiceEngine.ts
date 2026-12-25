@@ -1,3 +1,4 @@
+import type { TtsVoiceId } from '../types/puppet';
 import { stopClip } from './voiceAudio';
 
 export interface CharacterVoiceProfile {
@@ -5,10 +6,22 @@ export interface CharacterVoiceProfile {
   rate: number;
 }
 
+const TTS_VOICE_PROFILE: Record<TtsVoiceId, CharacterVoiceProfile> = {
+  Puck: { pitch: 1.08, rate: 1.04 },
+  Charon: { pitch: 0.68, rate: 0.9 },
+  Kore: { pitch: 1.28, rate: 1.02 },
+  Fenrir: { pitch: 0.82, rate: 0.98 },
+  Zephyr: { pitch: 1.2, rate: 1.06 },
+};
+
 export function getVoiceProfileForCharacter(
   characterId: string,
-  characterName: string
+  characterName: string,
+  ttsVoice?: TtsVoiceId
 ): CharacterVoiceProfile {
+  if (ttsVoice && TTS_VOICE_PROFILE[ttsVoice]) {
+    return TTS_VOICE_PROFILE[ttsVoice];
+  }
   const key = `${characterId} ${characterName}`.toLowerCase();
   if (key.includes('sapi') || key.includes('moli')) return { pitch: 0.65, rate: 0.9 };
   if (key.includes('burung') || key.includes('pipit')) return { pitch: 1.55, rate: 1.15 };
@@ -52,7 +65,10 @@ export function speakCharacterLine(
   text: string,
   characterId: string,
   characterName: string,
-  enabled: boolean
+  enabled: boolean,
+  onEnd?: () => void,
+  ttsVoice?: TtsVoiceId,
+  speed = 1
 ): void {
   if (!enabled) return;
   const clean = text.trim();
@@ -62,15 +78,26 @@ export function speakCharacterLine(
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(clean);
-    const profile = getVoiceProfileForCharacter(characterId, characterName);
+    const profile = getVoiceProfileForCharacter(characterId, characterName, ttsVoice);
+    const safeSpeed = Number.isFinite(speed) ? Math.max(0.5, Math.min(2.2, speed)) : 1;
     utterance.lang = 'id-ID';
     utterance.pitch = profile.pitch;
-    utterance.rate = profile.rate;
+    utterance.rate = Math.max(0.5, Math.min(2.2, profile.rate * safeSpeed));
     utterance.volume = 1;
     const indoVoice = pickIndonesianVoice();
     if (indoVoice) utterance.voice = indoVoice;
+    if (onEnd) {
+      let called = false;
+      const done = () => {
+        if (called) return;
+        called = true;
+        onEnd();
+      };
+      utterance.onend = done;
+      utterance.onerror = done;
+    }
     window.speechSynthesis.speak(utterance);
   } catch {
-    // Ignore speech playback restriction errors silently
+    onEnd?.();
   }
 }
