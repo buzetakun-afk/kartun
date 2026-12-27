@@ -1,6 +1,0 @@
-{
-  "summary":  "Implementation plan for Personal 2D Cartoon Puppet Studio — a desktop-first local browser animation tool built with React, TypeScript, PixiJS, custom skeletal rigging, live recording + editable keyframes, PNG region slicing, IndexedDB persistence, and JSON backup export/import.",
-  "updatedAt":  "2026-12-24T16:56:15.239685592Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}
